@@ -143,6 +143,35 @@ assert.deepEqual(tesseraePlatform.versions, []);
 assert.deepEqual(tesseraePlatform.configFields, []);
 assert.deepEqual(tesseraePlatform.firmwareOptions, []);
 
+const frameosPlatform = PLATFORM_CARDS.find((platform) => platform.id === "frameos");
+assert.ok(frameosPlatform, "FrameOS platform is registered");
+assert.equal(frameosPlatform.group, "official");
+assert.equal(frameosPlatform.installReady, false);
+assert.equal(frameosPlatform.source?.url, "https://frameos.net/");
+assert.equal(frameosPlatform.logo, "assets/platforms/frameos-logo.svg");
+assert.deepEqual(
+  frameosPlatform.supportedDevices,
+  ["E1001", "E1002", "E1003", "E1004", "EE02", "EE03", "EE04", "EE05"]
+);
+assert.equal(frameosPlatform.externalTool?.stepTitle, "FrameOS flasher");
+assert.equal(frameosPlatform.externalTool?.label, "Open the FrameOS flasher");
+assert.deepEqual(
+  frameosPlatform.externalTool?.urlsByDevice,
+  {
+    E1001: "https://flash.frameos.net/?board=seeed_reterminal_e1001",
+    E1002: "https://flash.frameos.net/?board=seeed_reterminal_e1002",
+    E1003: "https://flash.frameos.net/?board=seeed_reterminal_e1003",
+    E1004: "https://flash.frameos.net/?board=seeed_reterminal_e1004",
+    EE02: "https://flash.frameos.net/?board=seeed_xiao_ee02",
+    EE03: "https://flash.frameos.net/?board=seeed_xiao_ee03",
+    EE04: "https://flash.frameos.net/?board=seeed_xiao_ee04",
+    EE05: "https://flash.frameos.net/?board=seeed_xiao_ee05",
+  }
+);
+assert.deepEqual(frameosPlatform.versions, []);
+assert.deepEqual(frameosPlatform.configFields, []);
+assert.deepEqual(frameosPlatform.firmwareOptions, []);
+
 const lvglStatusPanel = PLATFORM_CARDS.find((platform) =>
   platform.id === "lvgl-epaper-status-panel"
 );
@@ -242,11 +271,11 @@ assert.deepEqual(
 
 assert.deepEqual(
   getCompatiblePlatforms("E1004").map((platform) => platform.id),
-  ["base", "sensecraft-hmi", "esphome", "trmnl", "eezstudio", "lvgl-epaper-status-panel", "tesserae", "photoframe"]
+  ["base", "sensecraft-hmi", "esphome", "trmnl", "eezstudio", "lvgl-epaper-status-panel", "tesserae", "frameos", "photoframe"]
 );
 assert.deepEqual(
   getCompatiblePlatforms("EE04").map((platform) => platform.id),
-  ["base", "sensecraft-hmi"]
+  ["base", "sensecraft-hmi", "frameos"]
 );
 assert.deepEqual(getCompatiblePlatforms("UNKNOWN"), []);
 
