@@ -2480,10 +2480,6 @@ deep_sleep:
       label: "Muse Gadget SDK",
       url: "https://github.com/Seeed-Projects/seeedstudio-muse-gadget-sdk",
     },
-    wiki: {
-      label: "Wiki",
-      url: "https://wiki.seeedstudio.com/muse_gadget/",
-    },
     description:
       "Muse runs in Meta's cloud and turns a reTerminal ePaper into its always-on terminal: photos, weather cards, time and todo lists pushed right to the display. Flash the firmware with the official Muse web flasher, provision your SDK token, then pair the device in the Muse app.",
     externalTool: {
@@ -2493,7 +2489,7 @@ deep_sleep:
       description: "Muse needs an SDK token from gadgets.muse.ai (Account > SDK tokens). The official flasher handles flashing, token provisioning and pairing guidance in one flow.",
     },
     logo: "assets/platforms/muse-logo.png",
-    preview: "assets/platforms/muse-preview.png",
+    preview: "assets/platforms/muse-preview.jpg",
     previewAlt: "Muse-pushed weather cards running on reTerminal E1001 and E1002",
     accent: "#004966",
     highlight: "#8FC31F",
