@@ -2472,6 +2472,44 @@ deep_sleep:
     firmwareOptions: [],
   },
   {
+    id: "muse",
+    group: "official",
+    name: "Meta Muse",
+    tagline: "Meta's personal AI agent, painting photos, weather and todo cards on your ePaper.",
+    source: {
+      label: "Muse Gadget SDK",
+      url: "https://github.com/Seeed-Projects/seeedstudio-muse-gadget-sdk",
+    },
+    description:
+      "Muse runs in Meta's cloud and turns a reTerminal ePaper into its always-on terminal: photos, weather cards, time and todo lists pushed right to the display. Flash the firmware with the official Muse web flasher, provision your SDK token, then pair the device in the Muse app.",
+    externalTool: {
+      label: "Open the Muse Web Flasher",
+      url: "https://seeed-projects.github.io/seeedstudio-muse-gadget-sdk/",
+      title: "Flash Muse firmware and provision your SDK token",
+      description: "Muse needs an SDK token from gadgets.muse.ai (Account > SDK tokens). The official flasher handles flashing, token provisioning and pairing guidance in one flow.",
+    },
+    logo: "assets/platforms/muse-logo.png",
+    preview: "assets/platforms/muse-preview.jpg",
+    previewAlt: "Muse-pushed weather cards running on reTerminal E1001 and E1002",
+    accent: "#004966",
+    highlight: "#8FC31F",
+    supportedDevices: ["E1001", "E1002"],
+    installReady: false,
+    bullets: [
+      "Muse cloud agent pushes photos, weather, time and todo cards",
+      "Free SDK token required from gadgets.muse.ai",
+      "Region availability: US, Canada, Singapore (18+)",
+    ],
+    versions: [
+      {
+        version: "Follows the Muse Gadget SDK",
+        label: "Upstream",
+      },
+    ],
+    configFields: [],
+    firmwareOptions: [],
+  },
+  {
     id: "tesserae",
     group: "official",
     name: "Tesserae",

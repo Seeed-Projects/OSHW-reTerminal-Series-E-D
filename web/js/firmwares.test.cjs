@@ -172,6 +172,26 @@ assert.deepEqual(frameosPlatform.versions, []);
 assert.deepEqual(frameosPlatform.configFields, []);
 assert.deepEqual(frameosPlatform.firmwareOptions, []);
 
+const musePlatform = PLATFORM_CARDS.find((platform) => platform.id === "muse");
+assert.ok(musePlatform, "Muse platform is registered");
+assert.equal(musePlatform.group, "official");
+assert.equal(musePlatform.installReady, false);
+assert.equal(musePlatform.source?.url, "https://github.com/Seeed-Projects/seeedstudio-muse-gadget-sdk");
+assert.ok(!musePlatform.wiki, "Muse has no wiki link until the wiki pages are published");
+assert.equal(musePlatform.logo, "assets/platforms/muse-logo.png");
+assert.equal(musePlatform.preview, "assets/platforms/muse-preview.jpg");
+assert.deepEqual(musePlatform.supportedDevices, ["E1001", "E1002"]);
+assert.equal(musePlatform.externalTool?.label, "Open the Muse Web Flasher");
+assert.equal(
+  musePlatform.externalTool?.url,
+  "https://seeed-projects.github.io/seeedstudio-muse-gadget-sdk/"
+);
+assert.deepEqual(musePlatform.versions, [
+  { version: "Follows the Muse Gadget SDK", label: "Upstream" },
+]);
+assert.deepEqual(musePlatform.configFields, []);
+assert.deepEqual(musePlatform.firmwareOptions, []);
+
 const lvglStatusPanel = PLATFORM_CARDS.find((platform) =>
   platform.id === "lvgl-epaper-status-panel"
 );
