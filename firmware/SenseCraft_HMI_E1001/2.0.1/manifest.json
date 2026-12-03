@@ -1,0 +1,25 @@
+{
+  "name": "SenseCraft HMI for E1001",
+  "version": "2.0.1",
+  "flashSize": "32MB",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "SenseCraft_HMI_E1001.ino.bootloader.bin?sha256=b0c79256d59079a4",
+          "offset": 0
+        },
+        {
+          "path": "SenseCraft_HMI_E1001.ino.partitions.bin?sha256=13e9653bb375b9a0",
+          "offset": 32768
+        },
+        {
+          "path": "SenseCraft_HMI_E1001.ino.bin?sha256=fad0025e202b0ee8",
+          "offset": 589824
+        }
+      ]
+    }
+  ]
+}

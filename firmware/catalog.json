@@ -403,8 +403,8 @@
     {
       "id": "SenseCraft_HMI_E1001",
       "name": "SenseCraft HMI for E1001",
-      "path": "examples/official/SenseCraft_HMI",
-      "tool": "platformio",
+      "path": "prebuilt/sensecraft-hmi/2.0.1/e1001",
+      "tool": "prebuilt",
       "compatible": [
         "E1001"
       ],
@@ -414,8 +414,8 @@
     {
       "id": "SenseCraft_HMI_E1002",
       "name": "SenseCraft HMI for E1002",
-      "path": "examples/official/SenseCraft_HMI",
-      "tool": "platformio",
+      "path": "prebuilt/sensecraft-hmi/2.0.1/e1002",
+      "tool": "prebuilt",
       "compatible": [
         "E1002"
       ],
@@ -425,8 +425,8 @@
     {
       "id": "SenseCraft_HMI_E1003",
       "name": "SenseCraft HMI for E1003",
-      "path": "examples/official/SenseCraft_HMI",
-      "tool": "platformio",
+      "path": "prebuilt/sensecraft-hmi/2.0.1/e1003",
+      "tool": "prebuilt",
       "compatible": [
         "E1003"
       ],
@@ -436,8 +436,8 @@
     {
       "id": "SenseCraft_HMI_E1004",
       "name": "SenseCraft HMI for E1004",
-      "path": "examples/official/SenseCraft_HMI",
-      "tool": "platformio",
+      "path": "prebuilt/sensecraft-hmi/2.0.1/e1004",
+      "tool": "prebuilt",
       "compatible": [
         "E1004"
       ],

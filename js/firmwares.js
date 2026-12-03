@@ -146,6 +146,77 @@ const BOARDS = [
   },
 ];
 
+// Ready-to-use kits and panel products. These are shown before the bare
+// driver boards in each hardware series.
+// 成品套件与面板产品，在各系列中排在裸驱动板前面。
+const KITS = [
+  {
+    id: "TRMNL_75_OG_KIT",
+    kind: "kit",
+    series: "EE",
+    name: 'TRMNL 7.5" OG DIY Kit',
+    description: "Complete TRMNL OG kit with the XIAO ESP32-S3 Plus ePaper display board and a 7.5-inch monochrome panel.",
+    chip: "ESP32-S3 Plus",
+    flashMethod: "serial",
+    connector: "FPC",
+    image: "assets/devices/kit-trmnl-75-og.jpg",
+    imageAlt: 'TRMNL 7.5" OG DIY Kit',
+    specs: ["XIAO ESP32-S3 Plus", '7.5" mono', "800x480", "Kit"],
+    productUrl: "https://www.seeedstudio.com/TRMNL-7-5-Inch-OG-DIY-Kit-p-6481.html",
+    infoOnly: true,
+    infoNote: "This kit uses the XIAO ESP32-S3 Plus ePaper display board. It is listed for reference; the Hub does not yet expose a dedicated firmware target for this board.",
+  },
+  {
+    id: "XIAO_75_EPAPER_PANEL",
+    kind: "panel",
+    series: "EE",
+    name: 'XIAO 7.5" ePaper Panel',
+    description: "Assembled 7.5-inch monochrome ePaper display with an integrated XIAO ESP32-C3 controller.",
+    chip: "ESP32-C3",
+    flashMethod: "serial",
+    image: "assets/devices/kit-xiao-75-epaper-panel.jpg",
+    imageAlt: 'XIAO 7.5" ePaper Panel',
+    specs: ["XIAO ESP32-C3", '7.5" mono', "800x480", "Panel"],
+    productUrl: "https://www.seeedstudio.com/XIAO-7-5-ePaper-Panel-p-6416.html",
+    infoOnly: true,
+    infoNote: "This assembled panel uses an XIAO ESP32-C3 controller. The Hub's current firmware targets are ESP32-S3 based, so no flashable firmware is offered here.",
+  },
+  {
+    id: "OPENDISPLAY_426_MONO_KIT",
+    kind: "kit",
+    series: "EN",
+    name: 'OpenDisplay 4.26" Mono Kit',
+    description: "Complete OpenDisplay kit with the XIAO EN05 nRF52840 driver board and a 4.26-inch monochrome panel.",
+    chip: "nRF52840",
+    flashMethod: "uf2",
+    connector: "24-pin",
+    uf2VolumeLabel: "XIAO-BOOT",
+    image: "assets/devices/kit-opendisplay-426-mono.jpg",
+    imageAlt: 'OpenDisplay 4.26" Mono Kit',
+    specs: ["XIAO EN05", '4.26" mono', "800x480", "BLE / UF2"],
+    productUrl: "https://www.seeedstudio.com/OpenDisplay-4-26-Mono-Kit-p-7032.html",
+    boardId: "EN05",
+    panelId: "P0426_MONO",
+  },
+  {
+    id: "OPENDISPLAY_73_COLOR_KIT",
+    kind: "kit",
+    series: "EN",
+    name: 'OpenDisplay 7.3" Color Kit',
+    description: "Complete OpenDisplay kit with the XIAO EN04 nRF52840 driver board and a 7.3-inch Spectra 6 panel.",
+    chip: "nRF52840",
+    flashMethod: "uf2",
+    connector: "50-pin + 24-pin",
+    uf2VolumeLabel: "XIAO-BOOT",
+    image: "assets/devices/kit-opendisplay-73-color.jpg",
+    imageAlt: 'OpenDisplay 7.3" Color Kit',
+    specs: ["XIAO EN04", '7.3" Spectra 6', "800x480", "BLE / UF2"],
+    productUrl: "https://www.seeedstudio.com/OpenDisplay-7-3-Color-Kit-p-7031.html",
+    boardId: "EN04",
+    panelId: "P073_SP6",
+  },
+];
+
 const HARDWARE_SERIES = [
   {
     id: "reterminal",
@@ -155,12 +226,12 @@ const HARDWARE_SERIES = [
   {
     id: "EE",
     title: "EE Series (ESP32-S3)",
-    description: "XIAO ESP32-S3 driver boards. Flash over USB serial.",
+    description: "XIAO ESP32-S3 driver boards and ready-to-use kits. Flash over USB serial.",
   },
   {
     id: "EN",
     title: "EN Series (nRF52840)",
-    description: "XIAO nRF52840 driver boards. Flash by dragging a .uf2 file to XIAO-BOOT.",
+    description: "XIAO nRF52840 driver boards and OpenDisplay kits. Flash by dragging a .uf2 file to XIAO-BOOT.",
   },
 ];
 
@@ -333,9 +404,26 @@ const DIY_KIT_BOARD_IDS = BOARDS.map((board) => board.id);
 // Looks up a reTerminal device or DIY Kit driver board by id.
 // 按 id 查找 reTerminal 整机或 DIY Kit 驱动板。
 function getHardware(hardwareId) {
-  return DEVICES.find((device) => device.id === hardwareId)
-    || BOARDS.find((board) => board.id === hardwareId)
+  const id = String(hardwareId || "");
+  if (!id) return null;
+  return DEVICES.find((device) => device.id === id)
+    || KITS.find((kit) => kit.id === id)
+    || BOARDS.find((board) => board.id === id)
+    || [...DEVICES, ...KITS, ...BOARDS].find(
+      (item) => item.id.toLowerCase() === id.toLowerCase()
+    )
     || null;
+}
+
+// Kits map to a real driver board and, when bundled, a fixed panel.
+function getEffectiveBoardId(hardwareOrId) {
+  const hardware = typeof hardwareOrId === "string" ? getHardware(hardwareOrId) : hardwareOrId;
+  return hardware?.boardId || hardware?.id || "";
+}
+
+function getEffectivePanelId(hardwareOrId) {
+  const hardware = typeof hardwareOrId === "string" ? getHardware(hardwareOrId) : hardwareOrId;
+  return hardware?.panelId || "";
 }
 
 function getBoard(boardId) {
@@ -347,14 +435,20 @@ function getPanel(panelId) {
 }
 
 function isDriverBoard(hardware) {
-  return hardware?.kind === "board";
+  return hardware?.kind === "board"
+    || (hardware?.kind === "kit" && Boolean(hardware.boardId));
 }
 
 // Returns panels compatible with a board, optionally narrowed by firmware.
 // 返回与板子兼容的屏幕；若固件声明了 compatiblePanels，再进一步收窄。
 function getCompatiblePanels(boardId, firmwareOption) {
   if (!boardId) return [];
-  let panels = PANELS.filter((panel) => panel.compatibleBoards.includes(boardId));
+  const hardware = getHardware(boardId);
+  const effectiveBoardId = hardware?.boardId || boardId;
+  let panels = PANELS.filter((panel) => panel.compatibleBoards.includes(effectiveBoardId));
+  if (hardware?.panelId) {
+    panels = panels.filter((panel) => panel.id === hardware.panelId);
+  }
   if (Array.isArray(firmwareOption?.compatiblePanels) && firmwareOption.compatiblePanels.length) {
     const allowed = new Set(firmwareOption.compatiblePanels);
     panels = panels.filter((panel) => allowed.has(panel.id));
@@ -391,8 +485,10 @@ function groupSupportedHardware(hardwareIds) {
 // 返回指定硬件可使用的平台工作流。
 function getCompatiblePlatforms(hardwareId) {
   if (!hardwareId) return [];
+  const hardware = getHardware(hardwareId);
+  const effectiveId = hardware?.boardId || hardwareId;
   return PLATFORM_CARDS.filter((platform) =>
-    platform.supportedDevices.includes(hardwareId)
+    platform.supportedDevices.includes(effectiveId)
   );
 }
 
@@ -802,7 +898,7 @@ const PLATFORM_CARDS = [
     highlight: "#8FC31F",
     supportedDevices: ["E1001", "E1002", "E1003", "E1004", "EE02", "EE03", "EE04", "EE05"],
     installReady: true,
-    detailTags: ["Production", "v1.1.5"],
+    detailTags: ["Production", "reTerminal v2.0.1", "DIY Kit v1.1.5"],
     bullets: [
       "Official SenseCraft HMI production firmware",
       "No-code dashboard and gallery publishing",
@@ -810,8 +906,12 @@ const PLATFORM_CARDS = [
     ],
     versions: [
       {
+        version: "2.0.1",
+        label: "OTA latest",
+      },
+      {
         version: "1.1.5",
-        label: "Stable",
+        label: "EE DIY Kit",
       },
     ],
     configFields: [],
@@ -822,8 +922,10 @@ const PLATFORM_CARDS = [
         description: "Install the official SenseCraft HMI production firmware for reTerminal E1001.",
         category: "Dashboard",
         compatible: ["E1001"],
-        defaultVersion: "1.1.5",
+        defaultVersion: "2.0.1",
+        recommendedInstallMode: "erase",
         notes: [
+          { type: "warning", text: "SenseCraft HMI 2.0.1 uses a new OTA-capable partition layout. Use Erase + flash so the bootloader and partition table are rewritten together with the application." },
           { type: "info", text: "After flashing, connect the device to Wi-Fi, pair it with SenseCraft HMI, and publish a dashboard from the official web app." },
         ],
       },
@@ -833,8 +935,10 @@ const PLATFORM_CARDS = [
         description: "Install the official SenseCraft HMI production firmware for reTerminal E1002.",
         category: "Dashboard",
         compatible: ["E1002"],
-        defaultVersion: "1.1.5",
+        defaultVersion: "2.0.1",
+        recommendedInstallMode: "erase",
         notes: [
+          { type: "warning", text: "SenseCraft HMI 2.0.1 uses a new OTA-capable partition layout. Use Erase + flash so the bootloader and partition table are rewritten together with the application." },
           { type: "info", text: "After flashing, connect the device to Wi-Fi, pair it with SenseCraft HMI, and publish a dashboard from the official web app." },
         ],
       },
@@ -844,8 +948,10 @@ const PLATFORM_CARDS = [
         description: "Install the official SenseCraft HMI production firmware for reTerminal E1003.",
         category: "Dashboard",
         compatible: ["E1003"],
-        defaultVersion: "1.1.5",
+        defaultVersion: "2.0.1",
+        recommendedInstallMode: "erase",
         notes: [
+          { type: "warning", text: "SenseCraft HMI 2.0.1 uses a new OTA-capable partition layout. Use Erase + flash so the bootloader and partition table are rewritten together with the application." },
           { type: "info", text: "After flashing, connect the device to Wi-Fi, pair it with SenseCraft HMI, and publish a dashboard from the official web app." },
         ],
       },
@@ -855,8 +961,10 @@ const PLATFORM_CARDS = [
         description: "Install the official SenseCraft HMI production firmware for reTerminal E1004.",
         category: "Dashboard",
         compatible: ["E1004"],
-        defaultVersion: "1.1.5",
+        defaultVersion: "2.0.1",
+        recommendedInstallMode: "erase",
         notes: [
+          { type: "warning", text: "SenseCraft HMI 2.0.1 uses a new OTA-capable partition layout. Use Erase + flash so the bootloader and partition table are rewritten together with the application." },
           { type: "info", text: "After flashing, connect the device to Wi-Fi, pair it with SenseCraft HMI, and publish a dashboard from the official web app." },
         ],
       },
@@ -2455,7 +2563,7 @@ deep_sleep:
     previewAlt: "OpenDisplay browser upload flow",
     accent: "#004966",
     highlight: "#8FC31F",
-    supportedDevices: ["E1001", "E1002", "E1003"],
+    supportedDevices: ["E1001", "E1002", "E1003", "EN04", "EN05"],
     installReady: false,
     bullets: [
       "BLE-oriented ePaper control",
@@ -2881,6 +2989,7 @@ if (typeof module !== "undefined") {
   module.exports = {
     DEVICES,
     BOARDS,
+    KITS,
     PANELS,
     HARDWARE_SERIES,
     DIY_KIT_BOARD_IDS,
@@ -2889,6 +2998,8 @@ if (typeof module !== "undefined") {
     getHardware,
     getBoard,
     getPanel,
+    getEffectiveBoardId,
+    getEffectivePanelId,
     isDriverBoard,
     getCompatiblePanels,
     resolveComboFirmwareId,
