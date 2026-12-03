@@ -117,6 +117,17 @@ Driver boards that pair with interchangeable ePaper panels. Choose the board in 
 
 The Hub currently lists 14 panels from 1.54″ to 13.3″ (mono, flexible, quadruple color, and Spectra 6). Panel compatibility is filtered automatically from the selected board.
 
+### Ready-to-use kits and panels
+
+These products appear before the bare driver boards in the Step 1 hardware list.
+
+| Product | Series | Hardware | Hub behavior |
+|:--------|:-------|:---------|:-------------|
+| **TRMNL 7.5″ OG DIY Kit** | EE | XIAO ESP32-S3 Plus + 7.5″ mono | Reference card; no dedicated firmware target yet |
+| **XIAO 7.5″ ePaper Panel** | EE | XIAO ESP32-C3 + 7.5″ mono | Reference card; no ESP32-S3 firmware target |
+| **OpenDisplay 4.26″ Mono Kit** | EN | EN05 + 4.26″ mono | Selectable; maps to EN05 + P0426_MONO |
+| **OpenDisplay 7.3″ Color Kit** | EN | EN04 + 7.3″ Spectra 6 | Selectable; maps to EN04 + P073_SP6 |
+
 > For full reTerminal hardware specs, see the [reTerminal E-Series Wiki](https://wiki.seeedstudio.com/reterminal_e10xx_main_page/).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -126,14 +137,14 @@ The Hub currently lists 14 panels from 1.54″ to 13.3″ (mono, flexible, quadr
 | Platform | Status | Devices | Description |
 |:---------|:-------|:--------|:------------|
 | **Base** | ✅ Ready | E1001 – E1004, EE/EN DIY Kit | Smoke-test demos (RTC, deep sleep, mic recording, touch draw, SD slideshow with Wi-Fi upload) plus DIY Kit board + panel selection |
-| **SenseCraft HMI** | ✅ Ready | E1001 – E1004, EE02 – EE05 | Official production firmware for no-code dashboards, galleries, and cloud-managed ePaper content |
+| **SenseCraft HMI** | ✅ Ready | E1001 – E1004, EE02 – EE05 | Official production firmware; reTerminal E1001–E1004 on 2.0.1, EE DIY Kit on 1.1.5 |
 | **ESPHome** | ✅ YAML templates | E1001 – E1004 | Smart home integration with Home Assistant |
 | **TRMNL** | ✅ Ready | E1001 – E1004 | Official TRMNL dashboard firmware for always-on ePaper panels |
 | **EEZ Studio** | ✅ Project template | E1001 – E1004 | Visual LVGL UI design with a downloadable PlatformIO project template |
 | **LVGL** | ✅ Ready | E1001 – E1004 | Ready-to-run LVGL 9.5.0 status dashboard rendered through Seeed_GFX |
 | **Zephyr** | ✅ Official docs | E1001 – E1003 | Official Zephyr RTOS board documentation and local west build/flash workflow |
 | **SquareLine Vision** | 🔜 Coming soon | E1002, E1003 | Visual UI designer for embedded ePaper displays |
-| **OpenDisplay** | ✅ Official toolbox | E1001 – E1003 | BLE-powered ePaper control and browser image upload through the official OpenDisplay toolbox |
+| **OpenDisplay** | ✅ Official toolbox | E1001 – E1003, EN04 – EN05 | BLE-powered ePaper control and browser image upload through the official OpenDisplay toolbox |
 | **Tesserae** | ✅ Official flasher | E1001 – E1004, EE02, EE03 | Self-hosted dashboard server with Home Assistant built in; full Spectra 6 colour and 16-level greyscale, flashed through the official Tesserae web flasher |
 | **FrameOS** | ✅ Official flasher | E1001 – E1004, EE02 – EE05 | Open-source frame OS: scenes and touch UIs written in JavaScript and drawn on the device, standalone or with FrameOS Cloud or a self-hosted server, flashed through the official FrameOS web flasher |
 | **Voice Memo Reminder** | ✅ Community | E1001 – E1003 | AI voice memo firmware with English and Chinese reminder-list builds |
@@ -244,8 +255,10 @@ TRMNL firmware uses the PlatformIO environments defined in
 `examples/official/TRMNL_E1004/platformio.ini` for E1004.
 
 SenseCraft HMI firmware uses the production environments defined in
-`examples/official/SenseCraft_HMI/platformio.ini`. The release pipeline builds
-four reTerminal targets and 17 EE board + panel targets as version `1.1.5`.
+`examples/official/SenseCraft_HMI/platformio.ini`. The release pipeline builds the
+17 EE02–EE05 board + panel targets as version `1.1.5`; the reTerminal E1001–E1004
+2.0.1 images are published from the prebuilt binaries in
+`prebuilt/sensecraft-hmi/2.0.1`.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -286,7 +299,7 @@ the Firmware Hub or compiled manually.
 | [`E1003_SDcard_Slideshow`](examples/base/E1003_SDcard_Slideshow/) | E1003 | Timed MicroSD photo slideshow on the 16-gray panel, with page-turn keys and Wi-Fi image upload |
 | [`E1004_SDcard_Slideshow`](examples/base/E1004_SDcard_Slideshow/) | E1004 | Timed MicroSD photo slideshow on the Spectra 6 panel, with page-turn keys and Wi-Fi image upload |
 | [`XIAO_EPaper_Hello`](examples/base/XIAO_EPaper_Hello/) | EE02 – EE05, EN04 – EN05 | Hello screen for XIAO ePaper DIY Kit boards, built per board + panel combo with Seeed_GFX |
-| [`SenseCraft_HMI`](examples/official/SenseCraft_HMI/) | E1001 – E1004, EE02 – EE05 | Build the official SenseCraft HMI production firmware for 21 registered hardware targets |
+| [`SenseCraft_HMI`](examples/official/SenseCraft_HMI/) | E1001 – E1004, EE02 – EE05 | Build the EE02–EE05 production firmware; reTerminal E1001–E1004 publishes the 2.0.1 prebuilt images |
 | [`TRMNL`](examples/official/TRMNL/) | E1001 – E1003 | Build the official TRMNL dashboard firmware for existing reTerminal E-Series targets |
 | [`TRMNL_E1004`](examples/official/TRMNL_E1004/) | E1004 | Build the isolated official TRMNL dashboard firmware for reTerminal E1004 |
 | [`EEZStudio`](examples/official/EEZStudio/) | E1001 – E1004 | Build an LVGL PlatformIO template generated for EEZ Studio workflows |
@@ -350,6 +363,7 @@ Configure GitHub Pages to serve from the `gh-pages` branch. The deployed site is
 - [x] ESPHome YAML template generation for Home Assistant workflows
 - [x] EEZ Studio PlatformIO project template download
 - [x] Official SenseCraft HMI firmware entries for E1001–E1004 and EE02–EE05 registered panel combinations
+- [x] SenseCraft HMI 2.0.1 prebuilt firmware for reTerminal E1001–E1004
 - [x] Official TRMNL firmware entries for E1001, E1002, E1003, and E1004
 - [x] Official LVGL 9.5.0 status panel firmware entries for E1001, E1002, E1003, and E1004
 - [x] Chinese text demos for E1001, E1002, E1003, and E1004

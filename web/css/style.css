@@ -657,6 +657,15 @@ body:not(.has-selection) .hero-step[data-step="1"] small,
   font-size: 10px;
   font-weight: 700;
 }
+.hardware-product-actions {
+  margin: 14px 0 0;
+}
+.hardware-info-note {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
 .community-meta {
   display: flex;
   align-items: center;

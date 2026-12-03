@@ -2,12 +2,14 @@ const assert = require("node:assert/strict");
 const {
   PLATFORM_CARDS,
   BOARDS,
+  KITS,
   PANELS,
   getCompatiblePanels,
   getCompatiblePlatforms,
   groupSupportedHardware,
   isDriverBoard,
   getHardware,
+  getEffectiveBoardId,
   resolveComboFirmwareId,
 } = require("./firmwares.js");
 
@@ -268,6 +270,50 @@ assert.deepEqual(getCompatiblePanels("EE03").map((panel) => panel.id), ["P103_MO
 assert.ok(getCompatiblePanels("EE04").some((panel) => panel.id === "P073_SP6"));
 assert.equal(getCompatiblePanels("EE05").some((panel) => panel.id === "P073_SP6"), false);
 assert.equal(getCompatiblePanels("EN05").some((panel) => panel.id === "P103_MONO"), false);
+
+assert.deepEqual(
+  KITS.map((kit) => kit.id),
+  [
+    "TRMNL_75_OG_KIT",
+    "XIAO_75_EPAPER_PANEL",
+    "OPENDISPLAY_426_MONO_KIT",
+    "OPENDISPLAY_73_COLOR_KIT",
+  ]
+);
+assert.equal(getEffectiveBoardId("OPENDISPLAY_426_MONO_KIT"), "EN05");
+assert.equal(getEffectiveBoardId("OPENDISPLAY_73_COLOR_KIT"), "EN04");
+assert.deepEqual(
+  getCompatiblePanels("OPENDISPLAY_426_MONO_KIT").map((panel) => panel.id),
+  ["P0426_MONO"]
+);
+assert.deepEqual(
+  getCompatiblePanels("OPENDISPLAY_73_COLOR_KIT").map((panel) => panel.id),
+  ["P073_SP6"]
+);
+assert.ok(isDriverBoard(getHardware("OPENDISPLAY_426_MONO_KIT")));
+assert.equal(isDriverBoard(getHardware("TRMNL_75_OG_KIT")), false);
+assert.deepEqual(
+  getCompatiblePlatforms("OPENDISPLAY_426_MONO_KIT").map((platform) => platform.id).sort(),
+  ["base", "opendisplay"].sort()
+);
+assert.deepEqual(getCompatiblePlatforms("TRMNL_75_OG_KIT"), []);
+assert.deepEqual(
+  getCompatiblePlatforms("EN05").map((platform) => platform.id),
+  ["base", "opendisplay"]
+);
+
+const kitAndBoardGroups = groupSupportedHardware([
+  ...KITS.map((kit) => kit.id),
+  ...BOARDS.map((board) => board.id),
+]);
+assert.deepEqual(
+  kitAndBoardGroups.find((group) => group.id === "EE").items.map((item) => item.id),
+  ["TRMNL_75_OG_KIT", "XIAO_75_EPAPER_PANEL", "EE02", "EE03", "EE04", "EE05"]
+);
+assert.deepEqual(
+  kitAndBoardGroups.find((group) => group.id === "EN").items.map((item) => item.id),
+  ["OPENDISPLAY_426_MONO_KIT", "OPENDISPLAY_73_COLOR_KIT", "EN04", "EN05"]
+);
 
 const arduino = PLATFORM_CARDS.find((platform) => platform.id === "base");
 assert.ok(arduino.supportedDevices.includes("EE04"));
