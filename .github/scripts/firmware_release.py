@@ -1286,16 +1286,24 @@ def write_catalog_json(
     external_firmware: tuple[ExternalFirmware, ...] = (),
     prebuilt_firmware: tuple[PrebuiltFirmware, ...] = (),
 ) -> None:
-    catalog_items = [target.to_catalog() for target in targets]
-    catalog_items.extend(external.to_catalog() for external in external_firmware)
-    catalog_items.extend(prebuilt.to_catalog() for prebuilt in prebuilt_firmware)
-    known_ids = {target.id for target in targets}
-    known_ids.update(external.id for external in external_firmware)
-    known_ids.update(prebuilt.id for prebuilt in prebuilt_firmware)
+    # De-duplicate by firmware id. Prebuilt entries are added last so they
+    # override a source-built target with the same id (for example, the 2.0.1
+    # reTerminal images replace the catalog entry for the 1.1.5 source target).
+    catalog_by_id: dict[str, dict[str, Any]] = {}
+
+    def add(item: dict[str, Any]) -> None:
+        catalog_by_id[item["id"]] = item
+
+    for target in targets:
+        add(target.to_catalog())
+    for external in external_firmware:
+        add(external.to_catalog())
+    for prebuilt in prebuilt_firmware:
+        add(prebuilt.to_catalog())
     for firmware_dir in sorted(entry for entry in firmware_root.iterdir() if entry.is_dir()):
-        if firmware_dir.name in known_ids or not date_versions(firmware_dir):
+        if firmware_dir.name in catalog_by_id or not date_versions(firmware_dir):
             continue
-        catalog_items.append(
+        add(
             FirmwareTarget(
                 id=firmware_dir.name,
                 path=f"examples/base/{firmware_dir.name}",
@@ -1303,7 +1311,7 @@ def write_catalog_json(
                 auto_discovered=True,
             ).to_catalog()
         )
-    catalog = {"firmware": catalog_items}
+    catalog = {"firmware": list(catalog_by_id.values())}
     (firmware_root / "catalog.json").write_text(
         json.dumps(catalog, indent=2) + "\n",
         encoding="utf-8",
