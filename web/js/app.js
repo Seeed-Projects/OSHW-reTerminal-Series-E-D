@@ -98,6 +98,27 @@ function getDevice(deviceId) {
   return DEVICES.find((device) => device.id === deviceId) || null;
 }
 
+function getSelectedBoardId(deviceId = selectedDevice?.id) {
+  if (!deviceId) return "";
+  if (typeof getEffectiveBoardId === "function") return getEffectiveBoardId(deviceId);
+  return deviceId;
+}
+
+// Resolves a platform + hardware pair. Kits are selectable aliases for their
+// underlying driver board, so compatibility is checked against boardId.
+function resolvePlatformDevice(platformId, deviceId) {
+  const platform = PLATFORM_CARDS.find(
+    (item) => String(item.id).toLowerCase() === String(platformId || "").toLowerCase()
+  );
+  const hardware = getDevice(deviceId);
+  if (!platform || !hardware || !Array.isArray(platform.supportedDevices)) return null;
+  const boardId = typeof getEffectiveBoardId === "function"
+    ? getEffectiveBoardId(hardware)
+    : hardware.id;
+  if (!platform.supportedDevices.includes(boardId)) return null;
+  return { platformId: platform.id, deviceId: hardware.id };
+}
+
 function hardwareNeedsPanel(hardware = selectedDevice) {
   return typeof isDriverBoard === "function" && isDriverBoard(hardware);
 }
@@ -122,7 +143,7 @@ function getResolvedFirmwareId() {
   if (typeof resolveComboFirmwareId === "function" && selectedFirmwareOption?.comboPattern) {
     return resolveComboFirmwareId(
       selectedFirmwareOption,
-      selectedDevice?.id,
+      getSelectedBoardId(),
       selectedPanel?.id
     );
   }
@@ -151,8 +172,11 @@ function getDefaultVersion(platform) {
 
 function getAvailableFirmwareOptions(platform, deviceId) {
   if (!platform?.firmwareOptions?.length || !deviceId) return [];
+  const boardId = typeof getEffectiveBoardId === "function"
+    ? getEffectiveBoardId(deviceId)
+    : deviceId;
   return platform.firmwareOptions.filter((firmware) =>
-    firmware.compatible.includes(deviceId)
+    firmware.compatible.includes(boardId)
   );
 }
 
@@ -449,9 +473,42 @@ function renderCompatiblePlatformGroups(hardware) {
 
 function renderHardwareCard(hardware) {
   const isExpanded = hardware.id === expandedHardwareId;
-  const connectorBadge = hardware.connector
-    ? `<span class="device-connector">${hardware.connector}</span>`
+  const kindLabel = hardware.kind === "kit" ? "Kit" : hardware.kind === "panel" ? "Panel" : "";
+  const badgeText = kindLabel || hardware.connector || "";
+  const connectorBadge = badgeText
+    ? `<span class="device-connector">${badgeText}</span>`
     : "";
+  const productLink = hardware.productUrl
+    ? `<p class="hardware-product-actions"><a class="button button-secondary button-small" href="${hardware.productUrl}" target="_blank" rel="noopener">Product page</a></p>`
+    : "";
+  const actionLabel = isExpanded
+    ? "Expanded"
+    : hardware.infoOnly ? "Product details" : "View platforms";
+  const detail = hardware.infoOnly
+    ? `
+        <div class="platform-choice-head">
+          <div>
+            <p class="eyebrow">Product</p>
+            <h3>${hardware.name}</h3>
+          </div>
+          <p>${hardware.description}</p>
+        </div>
+        ${hardware.infoNote ? `<p class="hardware-info-note">${hardware.infoNote}</p>` : ""}
+        ${productLink}
+      `
+    : `
+        <div class="platform-choice-head">
+          <div>
+            <p class="eyebrow">Available platforms</p>
+            <h3>Select platform</h3>
+          </div>
+          <p>Choose the firmware, template, or development workflow for ${hardware.name}.</p>
+        </div>
+        <div class="compatible-platform-groups">
+          ${renderCompatiblePlatformGroups(hardware)}
+        </div>
+        ${productLink}
+      `;
 
   return `
     <article class="platform-card hardware-card ${isExpanded ? "is-expanded" : ""}" style="--platform-accent:#004966;--platform-highlight:#8FC31F;">
@@ -465,19 +522,10 @@ function renderHardwareCard(hardware) {
           <span>${hardware.description}</span>
           <span class="hardware-card-specs">${renderDeviceSpecs(hardware)}</span>
         </span>
-        <span class="platform-card-action">${isExpanded ? "Expanded" : "View platforms"}</span>
+        <span class="platform-card-action">${actionLabel}</span>
       </button>
       <div class="platform-detail hardware-detail" id="hardwareDetail-${hardware.id}">
-        <div class="platform-choice-head">
-          <div>
-            <p class="eyebrow">Available platforms</p>
-            <h3>Select platform</h3>
-          </div>
-          <p>Choose the firmware, template, or development workflow for ${hardware.name}.</p>
-        </div>
-        <div class="compatible-platform-groups">
-          ${renderCompatiblePlatformGroups(hardware)}
-        </div>
+        ${detail}
       </div>
     </article>
   `;
@@ -487,7 +535,7 @@ function renderHardwareCards() {
   const container = document.getElementById("hardwareGrid");
   if (!container) return;
 
-  const hardwareIds = [...DEVICES, ...BOARDS].map((hardware) => hardware.id);
+  const hardwareIds = [...DEVICES, ...KITS, ...BOARDS].map((hardware) => hardware.id);
   const groups = typeof groupSupportedHardware === "function"
     ? groupSupportedHardware(hardwareIds)
     : [{
@@ -577,7 +625,7 @@ function syncSelectionUrl(selection, historyMode = "push") {
 // 页面加载或浏览历史变化时，恢复分享链接中的完整工作流。
 function restoreSelectionFromUrl(options = {}) {
   const route = parseHubRoute(window.location.href);
-  const selection = resolveHubRouteSelection(route, PLATFORM_CARDS);
+  const selection = resolvePlatformDevice(route.platformId, route.deviceId);
 
   if (!selection) {
     clearPlatformSelection({ updateUrl: false });
@@ -611,7 +659,7 @@ function restoreSelectionFromUrl(options = {}) {
 // Selects the platform-device pair that drives the remaining setup flow.
 // 选择平台和设备组合，用来驱动后续配置流程。
 function selectPlatformDevice(platformId, deviceId, options = {}) {
-  const selection = resolveHubRouteSelection({ platformId, deviceId }, PLATFORM_CARDS);
+  const selection = resolvePlatformDevice(platformId, deviceId);
   if (!selection) return false;
 
   document.body.classList.remove("is-flash-step");

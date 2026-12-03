@@ -15,6 +15,12 @@ build-*/
 *.log
 compile_commands.json
 
+# Checked-in prebuilt firmware binaries
+!prebuilt/**/*.bin
+
+# Local preview firmware generated from checked-in prebuilt binaries
+/web/firmware/
+
 # PlatformIO
 .pio/
 

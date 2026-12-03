@@ -1,26 +1,28 @@
 # SenseCraft HMI Firmware
 
-This directory contains the SenseCraft HMI production firmware source used by
-the reTerminal E-Series Firmware Hub.
+This directory contains the SenseCraft HMI production firmware source for the
+EE02–EE05 DIY Kit targets. The reTerminal E1001–E1004 2.0.1 images are published
+from the checked-in prebuilt binaries in `prebuilt/sensecraft-hmi/2.0.1`.
 
 The source snapshot comes from
 [`Seeed-Studio/Seeed-reTerminal-E10xx-Firmware`](https://github.com/Seeed-Studio/Seeed-reTerminal-E10xx-Firmware)
-commit `f5c21cc088291f901da5ca181af7460776092799`. The published firmware version is
-`1.1.5`, and every release target uses the production SenseCraft HMI API.
+commit `f5c21cc088291f901da5ca181af7460776092799` and builds version `1.1.5` for
+the EE DIY Kit targets.
 
 ## Supported targets
 
-The Firmware Hub builds 21 targets from this source:
+The Firmware Hub publishes:
 
-- reTerminal E1001, E1002, E1003, and E1004.
+- reTerminal E1001, E1002, E1003, and E1004 as prebuilt **2.0.1** images.
 - EE02 with the 13.3-inch Spectra 6 panel.
 - EE03 with the 10.3-inch monochrome panel.
 - EE04 with eight registered SPI or Spectra 6 panels.
 - EE05 with seven registered SPI panels.
 
-Each XIAO ePaper target has a dedicated PlatformIO environment. The environment
-selects one driver board and one panel at compile time, so CI jobs can run
-independently without editing shared source files.
+The EE02–EE05 targets build from this 1.1.5 source. Each XIAO ePaper target has
+a dedicated PlatformIO environment. The environment selects one driver board and
+one panel at compile time, so CI jobs can run independently without editing
+shared source files.
 
 ## Build locally
 
@@ -42,7 +44,7 @@ Build output is written under `.pio/build/<environment>/`.
 
 ## Flash layout
 
-The browser installer publishes four firmware segments:
+The 1.1.5 EE source build publishes four firmware segments:
 
 | Segment | Offset |
 |:--|--:|
@@ -51,8 +53,23 @@ The browser installer publishes four firmware segments:
 | Boot application selector | `0xE000` |
 | SenseCraft HMI application | `0x90000` |
 
-reTerminal targets use the 32 MB partition layout. EE02–EE05 targets use the
-16 MB partition layout.
+EE02–EE05 targets use the 16 MB partition layout.
+
+The reTerminal 2.0.1 prebuilt images publish three segments:
+
+| Segment | Offset |
+|:--|--:|
+| Bootloader | `0x0` |
+| Partition table | `0x8000` |
+| SenseCraft HMI application | `0x90000` |
+
+2.0.1 introduces an OTA-capable 32 MB layout with `app0` at `0x90000`, `app1` at
+`0x810000`, and a 16 MB SPIFFS partition at `0x1000000`. Install it with
+**Erase + flash**; the vendor package does not include `boot_app0.bin`.
+
+> The reTerminal `reterminal_e1001`–`reterminal_e1004` PlatformIO environments
+> still build the 1.1.5 source for local development, but the Hub publishes the
+> prebuilt 2.0.1 images for those devices.
 
 ## Brand asset
 

@@ -674,5 +674,149 @@ class ExternalFirmwareTest(unittest.TestCase):
             self.assertFalse(entry["autoDiscovered"])
 
 
+class PrebuiltFirmwareTest(unittest.TestCase):
+    def _write_source(self, root: Path, device: str = "e1001") -> Path:
+        source = root / "prebuilt" / "sensecraft-hmi" / "2.0.1" / device
+        source.mkdir(parents=True)
+        (source / "bootloader.bin").write_bytes(b"bootloader")
+        (source / "partitions.bin").write_bytes(b"partitions")
+        (source / "firmware.bin").write_bytes(b"application")
+        return source
+
+    def test_prebuilt_targets_match_reterminal_devices(self) -> None:
+        prebuilt = {item.id: item for item in firmware_release.PREBUILT_FIRMWARE}
+        for device in ("E1001", "E1002", "E1003", "E1004"):
+            item = prebuilt[f"SenseCraft_HMI_{device}"]
+            self.assertEqual(item.version, "2.0.1")
+            self.assertEqual(item.devices, (device,))
+            self.assertEqual(item.app_offset, 0x90000)
+            self.assertEqual(item.group, "official")
+            self.assertTrue(item.source_dir.endswith(device.lower()))
+
+    def test_publish_prebuilt_firmware_copies_parts_and_manifest(self) -> None:
+        prebuilt = firmware_release.PrebuiltFirmware(
+            id="SenseCraft_HMI_E1001",
+            version="2.0.1",
+            devices=("E1001",),
+            source_dir="prebuilt/sensecraft-hmi/2.0.1/e1001",
+            app_offset=0x90000,
+            title="SenseCraft HMI for E1001",
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            self._write_source(root)
+            firmware_root = root / "firmware"
+
+            published = firmware_release.publish_prebuilt_firmware(
+                firmware_root, (prebuilt,), source_root=root
+            )
+            self.assertEqual(published, {"SenseCraft_HMI_E1001": "2.0.1"})
+
+            destination = firmware_root / prebuilt.id / prebuilt.version
+            self.assertEqual(
+                (destination / "SenseCraft_HMI_E1001.ino.bootloader.bin").read_bytes(),
+                b"bootloader",
+            )
+            self.assertEqual(
+                (destination / "SenseCraft_HMI_E1001.ino.partitions.bin").read_bytes(),
+                b"partitions",
+            )
+            self.assertEqual(
+                (destination / "SenseCraft_HMI_E1001.ino.bin").read_bytes(),
+                b"application",
+            )
+
+            manifest = json.loads(
+                (destination / "manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest["version"], "2.0.1")
+            self.assertEqual(manifest["flashSize"], "32MB")
+            self.assertTrue(manifest["new_install_prompt_erase"])
+            self.assertEqual(manifest["builds"][0]["chipFamily"], "ESP32-S3")
+            parts = manifest["builds"][0]["parts"]
+            self.assertEqual([part["offset"] for part in parts], [0, 0x8000, 0x90000])
+            self.assertEqual(
+                [path_without_query(part["path"]).rsplit("/", 1)[-1] for part in parts],
+                [
+                    "SenseCraft_HMI_E1001.ino.bootloader.bin",
+                    "SenseCraft_HMI_E1001.ino.partitions.bin",
+                    "SenseCraft_HMI_E1001.ino.bin",
+                ],
+            )
+            self.assertTrue(all("?sha256=" in part["path"] for part in parts))
+
+    def test_publish_prebuilt_firmware_skips_existing_and_force_updates(self) -> None:
+        prebuilt = firmware_release.PrebuiltFirmware(
+            id="SenseCraft_HMI_E1001",
+            version="2.0.1",
+            devices=("E1001",),
+            source_dir="prebuilt/sensecraft-hmi/2.0.1/e1001",
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = self._write_source(root)
+            firmware_root = root / "firmware"
+
+            first = firmware_release.publish_prebuilt_firmware(
+                firmware_root, (prebuilt,), source_root=root
+            )
+            self.assertEqual(first, {"SenseCraft_HMI_E1001": "2.0.1"})
+
+            second = firmware_release.publish_prebuilt_firmware(
+                firmware_root, (prebuilt,), source_root=root
+            )
+            self.assertEqual(second, {})
+
+            (source / "firmware.bin").write_bytes(b"updated-application")
+            forced = firmware_release.publish_prebuilt_firmware(
+                firmware_root, (prebuilt,), source_root=root, force=True
+            )
+            self.assertEqual(forced, {"SenseCraft_HMI_E1001": "2.0.1"})
+            self.assertEqual(
+                (
+                    firmware_root
+                    / prebuilt.id
+                    / prebuilt.version
+                    / "SenseCraft_HMI_E1001.ino.bin"
+                ).read_bytes(),
+                b"updated-application",
+            )
+
+    def test_catalog_deduplicates_prebuilt_over_source_target(self) -> None:
+        target = firmware_release.FirmwareTarget(
+            "SenseCraft_HMI_E1001",
+            "examples/official/SenseCraft_HMI",
+            tool="platformio",
+            devices=("E1001",),
+            fixed_version="1.1.5",
+        )
+        prebuilt = firmware_release.PrebuiltFirmware(
+            id="SenseCraft_HMI_E1001",
+            version="2.0.1",
+            devices=("E1001",),
+            source_dir="prebuilt/sensecraft-hmi/2.0.1/e1001",
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            firmware_root = Path(temp_dir)
+            firmware_release.write_catalog_json(
+                firmware_root, [target], (), (prebuilt,)
+            )
+
+            catalog = json.loads(
+                (firmware_root / "catalog.json").read_text(encoding="utf-8")
+            )
+            entries = [
+                item
+                for item in catalog["firmware"]
+                if item["id"] == "SenseCraft_HMI_E1001"
+            ]
+            self.assertEqual(len(entries), 1)
+            self.assertEqual(entries[0]["tool"], "prebuilt")
+            self.assertEqual(entries[0]["group"], "official")
+
+
 if __name__ == "__main__":
     unittest.main()

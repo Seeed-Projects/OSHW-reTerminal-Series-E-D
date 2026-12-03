@@ -656,6 +656,40 @@ class ExternalFirmware:
         }
 
 
+@dataclass(frozen=True)
+class PrebuiltFirmware:
+    """A fully built firmware whose binaries are checked into this repository.
+
+    已经构建好、但二进制直接存放在本仓库中的固件。
+
+    Unlike ExternalFirmware, no network fetch is required at deploy time. The
+    binaries are copied to gh-pages and a manifest is generated from the known
+    flash offsets. This is used for official vendor builds whose source is not
+    vendored here.
+    """
+
+    id: str
+    version: str
+    devices: tuple[str, ...]
+    source_dir: str
+    app_offset: int = 0x90000
+    flash_size: str = "32MB"
+    title: str = ""
+    group: str = "official"
+    chip_family: str = "ESP32-S3"
+
+    def to_catalog(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.title or self.id.replace("_", " "),
+            "path": self.source_dir,
+            "tool": "prebuilt",
+            "compatible": list(self.devices),
+            "autoDiscovered": False,
+            "group": self.group,
+        }
+
+
 # Externally built firmware mirrored into the hub at deploy time. The version is
 # resolved automatically from each repo's latest GitHub release, so a new upstream
 # release is published on the next deploy without editing this file.
@@ -683,6 +717,23 @@ EXTERNAL_FIRMWARE: tuple[ExternalFirmware, ...] = (
         devices=("E1004",),
         title="ESP32 PhotoFrame for E1004",
     ),
+)
+
+
+# Official vendor builds checked into this repository. SenseCraft HMI 2.0.1 for
+# the reTerminal E1001-E1004 is published from these binaries; the EE02-EE05
+# DIY Kit targets still build from the 1.1.5 source above.
+SENSECRAFT_HMI_PREBUILT_VERSION = "2.0.1"
+PREBUILT_FIRMWARE: tuple[PrebuiltFirmware, ...] = tuple(
+    PrebuiltFirmware(
+        id=f"SenseCraft_HMI_{device}",
+        version=SENSECRAFT_HMI_PREBUILT_VERSION,
+        devices=(device,),
+        source_dir=f"prebuilt/sensecraft-hmi/{SENSECRAFT_HMI_PREBUILT_VERSION}/{device.lower()}",
+        app_offset=0x90000,
+        title=f"SenseCraft HMI for {device}",
+    )
+    for device in ("E1001", "E1002", "E1003", "E1004")
 )
 
 
@@ -1129,6 +1180,70 @@ def publish_external_firmware(
     return published
 
 
+def publish_prebuilt_firmware(
+    firmware_root: Path,
+    prebuilt_firmware: tuple[PrebuiltFirmware, ...],
+    source_root: Path = SOURCE_REPO_DIR,
+    force: bool = False,
+) -> dict[str, str]:
+    """Copy checked-in prebuilt binaries into the published firmware tree.
+
+    将仓库内已构建好的固件复制到发布目录，并生成 manifest。
+    """
+
+    published: dict[str, str] = {}
+    for prebuilt in prebuilt_firmware:
+        destination = firmware_root / prebuilt.id / prebuilt.version
+        if (destination / "manifest.json").exists() and not force:
+            continue
+
+        source_dir = source_root / prebuilt.source_dir
+        parts = [
+            ("bootloader.bin", f"{prebuilt.id}.ino.bootloader.bin", 0),
+            ("partitions.bin", f"{prebuilt.id}.ino.partitions.bin", 0x8000),
+            ("firmware.bin", f"{prebuilt.id}.ino.bin", prebuilt.app_offset),
+        ]
+
+        for source_name, _, _ in parts:
+            source = source_dir / source_name
+            if not source.exists():
+                raise FileNotFoundError(
+                    f"Missing prebuilt part {source} for {prebuilt.id}"
+                )
+
+        destination.mkdir(parents=True, exist_ok=True)
+        manifest_parts = []
+        for source_name, destination_name, offset in parts:
+            target = destination / destination_name
+            shutil.copy2(source_dir / source_name, target)
+            manifest_parts.append(
+                {
+                    "path": cache_busted_path(target, destination_name),
+                    "offset": offset,
+                }
+            )
+
+        manifest = {
+            "name": prebuilt.title or prebuilt.id,
+            "version": prebuilt.version,
+            "flashSize": prebuilt.flash_size,
+            "new_install_prompt_erase": True,
+            "builds": [
+                {
+                    "chipFamily": prebuilt.chip_family,
+                    "parts": manifest_parts,
+                }
+            ],
+        }
+        (destination / "manifest.json").write_text(
+            json.dumps(manifest, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        published[prebuilt.id] = prebuilt.version
+        print(f"Published prebuilt firmware: {prebuilt.id} -> {prebuilt.version}")
+    return published
+
+
 def migrate_legacy_latest(firmware_root: Path, today: str) -> None:
     """Copy legacy latest-only firmware into a date version once.
 
@@ -1169,15 +1284,26 @@ def write_catalog_json(
     firmware_root: Path,
     targets: list[FirmwareTarget],
     external_firmware: tuple[ExternalFirmware, ...] = (),
+    prebuilt_firmware: tuple[PrebuiltFirmware, ...] = (),
 ) -> None:
-    catalog_items = [target.to_catalog() for target in targets]
-    catalog_items.extend(external.to_catalog() for external in external_firmware)
-    known_ids = {target.id for target in targets}
-    known_ids.update(external.id for external in external_firmware)
+    # De-duplicate by firmware id. Prebuilt entries are added last so they
+    # override a source-built target with the same id (for example, the 2.0.1
+    # reTerminal images replace the catalog entry for the 1.1.5 source target).
+    catalog_by_id: dict[str, dict[str, Any]] = {}
+
+    def add(item: dict[str, Any]) -> None:
+        catalog_by_id[item["id"]] = item
+
+    for target in targets:
+        add(target.to_catalog())
+    for external in external_firmware:
+        add(external.to_catalog())
+    for prebuilt in prebuilt_firmware:
+        add(prebuilt.to_catalog())
     for firmware_dir in sorted(entry for entry in firmware_root.iterdir() if entry.is_dir()):
-        if firmware_dir.name in known_ids or not date_versions(firmware_dir):
+        if firmware_dir.name in catalog_by_id or not date_versions(firmware_dir):
             continue
-        catalog_items.append(
+        add(
             FirmwareTarget(
                 id=firmware_dir.name,
                 path=f"examples/base/{firmware_dir.name}",
@@ -1185,7 +1311,7 @@ def write_catalog_json(
                 auto_discovered=True,
             ).to_catalog()
         )
-    catalog = {"firmware": catalog_items}
+    catalog = {"firmware": list(catalog_by_id.values())}
     (firmware_root / "catalog.json").write_text(
         json.dumps(catalog, indent=2) + "\n",
         encoding="utf-8",
@@ -1348,10 +1474,13 @@ def prepare_pages(
     for firmware_id, reason in sorted(skipped_targets.items()):
         print(f"Skipped firmware: {firmware_id} ({reason})")
 
+    changed_versions.update(
+        publish_prebuilt_firmware(firmware_root, PREBUILT_FIRMWARE)
+    )
     publish_external_firmware(firmware_root, EXTERNAL_FIRMWARE)
 
     versions = write_versions_json(firmware_root)
-    write_catalog_json(firmware_root, plan.all_targets, EXTERNAL_FIRMWARE)
+    write_catalog_json(firmware_root, plan.all_targets, EXTERNAL_FIRMWARE, PREBUILT_FIRMWARE)
     copy_release_assets(
         firmware_root,
         versions,
