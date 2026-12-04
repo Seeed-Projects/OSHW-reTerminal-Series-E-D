@@ -450,6 +450,14 @@ FIRMWARE_TARGETS: tuple[FirmwareTarget, ...] = diy_kit_targets() + sensecraft_hm
         title="SD Image Pipeline E1004",
     ),
     FirmwareTarget(
+        "E1002_SDcard_Slideshow",
+        "examples/base/E1002_SDcard_Slideshow",
+        devices=("E1002",),
+        needs_gfx=True,
+        fixed_version="1.0.0",
+        title="ePaper Photo Slideshow E1002",
+    ),
+    FirmwareTarget(
         "E1003_SDcard_Slideshow",
         "examples/base/E1003_SDcard_Slideshow",
         devices=("E1003",),
@@ -461,7 +469,8 @@ FIRMWARE_TARGETS: tuple[FirmwareTarget, ...] = diy_kit_targets() + sensecraft_hm
         "examples/base/E1004_SDcard_Slideshow",
         devices=("E1004",),
         needs_gfx=True,
-        title="E1004 SD Card Slideshow",
+        fixed_version="1.0.0",
+        title="ePaper Photo Slideshow E1004",
     ),
     FirmwareTarget(
         "TRMNL_reTerminal_E1001",
@@ -677,6 +686,7 @@ class PrebuiltFirmware:
     title: str = ""
     group: str = "official"
     chip_family: str = "ESP32-S3"
+    cleanup_versions: bool = False
 
     def to_catalog(self) -> dict[str, Any]:
         return {
@@ -724,7 +734,7 @@ EXTERNAL_FIRMWARE: tuple[ExternalFirmware, ...] = (
 # the reTerminal E1001-E1004 is published from these binaries; the EE02-EE05
 # DIY Kit targets still build from the 1.1.5 source above.
 SENSECRAFT_HMI_PREBUILT_VERSION = "2.0.1"
-PREBUILT_FIRMWARE: tuple[PrebuiltFirmware, ...] = tuple(
+SENSECRAFT_HMI_PREBUILT: tuple[PrebuiltFirmware, ...] = tuple(
     PrebuiltFirmware(
         id=f"SenseCraft_HMI_{device}",
         version=SENSECRAFT_HMI_PREBUILT_VERSION,
@@ -734,6 +744,28 @@ PREBUILT_FIRMWARE: tuple[PrebuiltFirmware, ...] = tuple(
         title=f"SenseCraft HMI for {device}",
     )
     for device in ("E1001", "E1002", "E1003", "E1004")
+)
+
+# ePaper Photo Slideshow 1.0.0 for the reTerminal E1002 and E1004. The source
+# examples stay in examples/base for maintenance; these checked-in images are
+# the authoritative published 1.0.0 build.
+PHOTO_SLIDESHOW_PREBUILT_VERSION = "1.0.0"
+PHOTO_SLIDESHOW_PREBUILT: tuple[PrebuiltFirmware, ...] = tuple(
+    PrebuiltFirmware(
+        id=f"{device}_SDcard_Slideshow",
+        version=PHOTO_SLIDESHOW_PREBUILT_VERSION,
+        devices=(device,),
+        source_dir=f"prebuilt/photo-slideshow/{PHOTO_SLIDESHOW_PREBUILT_VERSION}/{device.lower()}",
+        app_offset=0x10000,
+        flash_size="8MB",
+        title=f"ePaper Photo Slideshow for {device}",
+        cleanup_versions=True,
+    )
+    for device in ("E1002", "E1004")
+)
+
+PREBUILT_FIRMWARE: tuple[PrebuiltFirmware, ...] = (
+    SENSECRAFT_HMI_PREBUILT + PHOTO_SLIDESHOW_PREBUILT
 )
 
 
@@ -1194,9 +1226,6 @@ def publish_prebuilt_firmware(
     published: dict[str, str] = {}
     for prebuilt in prebuilt_firmware:
         destination = firmware_root / prebuilt.id / prebuilt.version
-        if (destination / "manifest.json").exists() and not force:
-            continue
-
         source_dir = source_root / prebuilt.source_dir
         parts = [
             ("bootloader.bin", f"{prebuilt.id}.ino.bootloader.bin", 0),
@@ -1211,36 +1240,60 @@ def publish_prebuilt_firmware(
                     f"Missing prebuilt part {source} for {prebuilt.id}"
                 )
 
-        destination.mkdir(parents=True, exist_ok=True)
-        manifest_parts = []
-        for source_name, destination_name, offset in parts:
-            target = destination / destination_name
-            shutil.copy2(source_dir / source_name, target)
-            manifest_parts.append(
-                {
-                    "path": cache_busted_path(target, destination_name),
-                    "offset": offset,
-                }
-            )
+        needs_publish = not (destination / "manifest.json").exists()
+        if not needs_publish:
+            for source_name, destination_name, _ in parts:
+                source = source_dir / source_name
+                target = destination / destination_name
+                if (
+                    not target.exists()
+                    or hashlib.sha256(source.read_bytes()).digest()
+                    != hashlib.sha256(target.read_bytes()).digest()
+                ):
+                    needs_publish = True
+                    break
 
-        manifest = {
-            "name": prebuilt.title or prebuilt.id,
-            "version": prebuilt.version,
-            "flashSize": prebuilt.flash_size,
-            "new_install_prompt_erase": True,
-            "builds": [
-                {
-                    "chipFamily": prebuilt.chip_family,
-                    "parts": manifest_parts,
-                }
-            ],
-        }
-        (destination / "manifest.json").write_text(
-            json.dumps(manifest, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        published[prebuilt.id] = prebuilt.version
-        print(f"Published prebuilt firmware: {prebuilt.id} -> {prebuilt.version}")
+        if needs_publish or force:
+            destination.mkdir(parents=True, exist_ok=True)
+            manifest_parts = []
+            for source_name, destination_name, offset in parts:
+                target = destination / destination_name
+                shutil.copy2(source_dir / source_name, target)
+                manifest_parts.append(
+                    {
+                        "path": cache_busted_path(target, destination_name),
+                        "offset": offset,
+                    }
+                )
+
+            manifest = {
+                "name": prebuilt.title or prebuilt.id,
+                "version": prebuilt.version,
+                "flashSize": prebuilt.flash_size,
+                "new_install_prompt_erase": True,
+                "builds": [
+                    {
+                        "chipFamily": prebuilt.chip_family,
+                        "parts": manifest_parts,
+                    }
+                ],
+            }
+            (destination / "manifest.json").write_text(
+                json.dumps(manifest, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            published[prebuilt.id] = prebuilt.version
+            print(f"Published prebuilt firmware: {prebuilt.id} -> {prebuilt.version}")
+
+        if prebuilt.cleanup_versions:
+            firmware_dir = firmware_root / prebuilt.id
+            if firmware_dir.exists():
+                for entry in sorted(firmware_dir.iterdir()):
+                    if entry.is_dir() and entry.name != prebuilt.version:
+                        shutil.rmtree(entry)
+                        print(
+                            f"Removed superseded firmware: {prebuilt.id} -> {entry.name}"
+                        )
     return published
 
 

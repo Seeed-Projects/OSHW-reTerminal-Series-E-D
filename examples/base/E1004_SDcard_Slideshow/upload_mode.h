@@ -27,7 +27,9 @@ struct Config {
   const char *image_dir;    // SD folder to write into, e.g. "/img"
   const char *ssid;         // soft-AP name
   const char *password;     // 8-63 chars; "" = open network
+  int         entry_key_pin;// key that opened the mode (wait for its release)
   int         exit_key_pin; // active-LOW button, hold ~1.5 s to leave
+  int         exit_key_pin2;// optional second exit key, -1 for none
   int         buzzer_pin;   // active buzzer, -1 disables the confirmation tone
   const char *exit_hint;    // footer text on the status screen
 
@@ -38,6 +40,14 @@ struct Config {
                             // dither: Gray16 diffusion 6, E6 diffusion 10,
                             // BAYER8/NONE 4 (see the sketch's helper)
   uint32_t budget_bytes;    // PSRAM the photo pipeline may peak at, e.g. 7.1 MiB
+
+  uint32_t *slide_interval_ms;  // runtime slide interval, editable from the page
+                                // and persisted in NVS ("e100x"/"interval_s")
+
+  // Reported to the page so it can render a faithful on-device preview.
+  const char *color_mode;       // "E6" (six inks) or "G16" (16-level gray)
+  const char *method_name;      // "FS", "NONE", ...
+  float       gamma;            // the sketch's DITHER_GAMMA
 
   uint16_t color_bg;        // sprite nibble written as the background
   uint16_t color_fg;        // primary text

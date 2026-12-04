@@ -4,6 +4,7 @@
 #include <SD.h>
 #include <WiFi.h>
 #include <WebServer.h>
+#include <Preferences.h>
 
 #include "upload_mode.h"
 
@@ -30,7 +31,9 @@ Config     g_cfg;                       // filled by run() before anything else
 #define g_password      g_cfg.password
 #define g_exit_hint     g_cfg.exit_hint
 #define g_bytes_per_px  g_cfg.bytes_per_px
+#define g_entry_pin     g_cfg.entry_key_pin
 #define g_exit_pin      g_cfg.exit_key_pin
+#define g_exit_pin2     g_cfg.exit_key_pin2
 #define g_buzzer_pin    g_cfg.buzzer_pin
 
 struct UploadState {
@@ -63,6 +66,22 @@ static String dir_join(const char *dir, const String &name) {
 static String base_name(const String &path) {
   const int slash = path.lastIndexOf('/');
   return slash >= 0 ? path.substring(slash + 1) : path;
+}
+
+// Escape a value before embedding it in the /api/list JSON payload.
+static String json_escape(const String &value) {
+  String out;
+  out.reserve(value.length() + 8);
+  for (size_t i = 0; i < value.length(); ++i) {
+    const char c = value[i];
+    if (c == '\\') out += "\\\\";
+    else if (c == '"') out += "\\\"";
+    else if (c == '\n') out += "\\n";
+    else if (c == '\r') out += "\\r";
+    else if (c == '\t') out += "\\t";
+    else out += c;
+  }
+  return out;
 }
 
 static bool is_supported_image(const String &name) {
@@ -233,9 +252,9 @@ static bool peek_dims(const String &path, int *out_w, int *out_h) {
 
 // ----- HTTP: status page -----------------------------------------------------
 static const char kPage[] PROGMEM = R"rawliteral(<!DOCTYPE html>
-<html lang="zh-CN"><head>
+<html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>E1003 照片传输</title>
+<title>reTerminal E-Series · Photo Transfer</title>
 <style>
 :root{color-scheme:light dark}
 *{box-sizing:border-box}
@@ -253,57 +272,207 @@ h1{font-size:21px;margin:0 0 4px}
 .ok{color:#22a06b}.bad{color:#d14343}.warn{color:#c98500}
 h2{font-size:15px;margin:26px 0 4px;opacity:.8}
 #list{max-height:280px;overflow:auto}
+.lang-switch{display:flex;gap:6px;justify-content:flex-end;margin:-4px 0 10px}
+.lang-switch button{font:inherit;font-size:12px;padding:4px 10px;border:1px solid rgba(128,128,128,.45);border-radius:999px;background:transparent;color:inherit;cursor:pointer}
+.lang-switch button.active{background:#22b377;border-color:#22b377;color:#fff}
 </style></head><body>
-<h1>reTerminal E 系列 · 照片传输</h1>
-<p class="sub">已连上 <b id="ssid">…</b>。拖拽或选择照片即可写入 SD 卡的 /img 目录。</p>
-<div id="drop"><b>拖拽照片到这里</b><br><span class="sub">或点击选择，支持多选、可直接调起手机相机</span></div>
+<div class="lang-switch" role="group" aria-label="Language">
+  <button type="button" data-lang="en">EN</button>
+  <button type="button" data-lang="zh">中文</button>
+</div>
+<h1 data-i18n="heading">reTerminal E-Series · Photo Transfer</h1>
+<p class="sub" id="connectionLine" data-i18n-html="connection">Connected to <b id="ssid">…</b>. Drop or choose photos to write them to /img on the SD card.</p>
+<div id="drop"><b data-i18n="dropTitle">Drop photos here</b><br><span class="sub" data-i18n="dropSub">or click to choose; multi-select and phone camera are supported</span></div>
 <input id="picker" type="file" accept="image/*" multiple hidden>
 <div id="queue"></div>
-<p class="sub" id="hint" style="margin-top:14px">正在读取板子的尺寸上限…</p>
-<label class="sub" style="display:block;margin-top:8px"><input type="checkbox" id="cover" checked> 按屏幕比例裁剪（会裁掉多余的边）</label>
-<label class="sub" style="display:block;margin-top:4px"><input type="checkbox" id="raw"> 上传原图（不缩放、不裁剪，用于已经调好尺寸的图）</label>
-<h2>卡上的照片 <span id="count"></span></h2>
+<p class="sub" id="hint" style="margin-top:14px" data-i18n="hintLoading">Reading the board's size limit…</p>
+<label class="sub" style="display:block;margin-top:8px"><input type="checkbox" id="cover" checked> <span data-i18n="coverLabel">Crop to screen aspect ratio (trim excess edges)</span></label>
+<label class="sub" style="display:block;margin-top:4px"><input type="checkbox" id="raw"> <span data-i18n="rawLabel">Upload original (no resize, no crop; for already-sized images)</span></label>
+<h2 data-i18n="previewHeading">Preview (browser simulation)</h2>
+<div id="prevWrap" style="display:none">
+  <canvas id="prev" style="width:100%;max-width:480px;border:1px solid rgba(128,128,128,.35);border-radius:8px;image-rendering:pixelated"></canvas>
+  <p class="sub" id="prevInfo" style="margin-top:6px"></p>
+</div>
+<p class="sub" id="prevHint" data-i18n="previewHint">Choose an image to see how it will look on the device (same size, crop, and algorithm).</p>
+<h2 data-i18n="intervalHeading">Auto-advance interval</h2>
+<div class="row" style="gap:10px;align-items:center">
+  <input id="iv" type="number" min="1" step="1" value="1" style="width:96px;padding:6px 8px;font:inherit">
+  <select id="ivUnit" style="padding:6px 8px;font:inherit">
+    <option value="min" data-i18n="unitMin">minutes</option>
+    <option value="hour" data-i18n="unitHour">hours</option>
+  </select>
+  <button id="ivApply" style="padding:6px 14px;font:inherit" data-i18n="apply">Apply</button>
+  <span id="ivMsg" class="sub"></span>
+</div>
+<p class="sub" style="margin:6px 0 0" data-i18n="intervalHelp">Range 1 minute – 24 hours; 60 minutes becomes 1 hour. Takes effect after leaving upload mode.</p>
+<h2><span data-i18n="photosHeading">Photos on card</span> <span id="count"></span></h2>
 <div id="list"></div>
-<p class="sub" style="margin-top:26px">传完后长按机身 <b>左键</b> 约 2 秒退出，板子会重启并开始轮播。</p>
+<p class="sub" style="margin-top:26px" data-i18n="footer">When finished, hold the exit key for about 1.5 seconds; the board reboots and starts the slideshow.</p>
 <script>
 const $=s=>document.querySelector(s);
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 const drop=$('#drop'),picker=$('#picker'),queue=$('#queue');
+const I18N = {
+  en: {
+    title: "reTerminal E-Series · Photo Transfer",
+    heading: "reTerminal E-Series · Photo Transfer",
+    connection: 'Connected to <b id="ssid">…</b>. Drop or choose photos to write them to /img on the SD card.',
+    dropTitle: "Drop photos here",
+    dropSub: "or click to choose; multi-select and phone camera are supported",
+    hintLoading: "Reading the board's size limit…",
+    coverLabel: "Crop to screen aspect ratio (trim excess edges)",
+    rawLabel: "Upload original (no resize, no crop; for already-sized images)",
+    previewHeading: "Preview (browser simulation)",
+    previewHint: "Choose an image to see how it will look on the device (same size, crop, and algorithm).",
+    intervalHeading: "Auto-advance interval",
+    unitMin: "minutes",
+    unitHour: "hours",
+    apply: "Apply",
+    intervalHelp: "Range 1 minute – 24 hours; 60 minutes becomes 1 hour. Takes effect after leaving upload mode.",
+    photosHeading: "Photos on card",
+    footer: "When finished, hold the exit key for about 1.5 seconds; the board reboots and starts the slideshow.",
+    preparing: "Preparing",
+    scaling: "Scaling…",
+    failed: "Failed",
+    tooBig: "⚠ too large",
+    networkError: "Network error",
+    decodeError: "Cannot decode (HEIC? export as JPEG first)",
+    compressError: "Compression failed",
+    previewUnsupported: "Preview is not supported for this panel.",
+    textMode: "Text/UI → nearest ink (no dithering)",
+    photoMode: "Photo → {method}",
+    savedInterval: "Saved; takes effect after leaving upload mode",
+    saveFailed: "Save failed",
+    hint: "Photos are resized to {w}×{h}; with crop-to-aspect checked they are cropped to that ratio, otherwise the full frame is kept. The firmware does not upscale, so a border remains.",
+    count: "({count} photos, {free} MB free)",
+    skipped: "⚠ will be skipped",
+    empty: "(empty)",
+    uploadTooLarge: "File exceeds 24 MB",
+    uploadCreateFailed: "Could not create a file on the SD card",
+    uploadWriteFailed: "SD card write failed (is it full?)",
+    uploadAborted: "Transfer interrupted",
+    uploadEmpty: "Empty file",
+    uploadNoName: "No free filename on the SD card",
+    intervalRange: "Range is 1 minute to 24 hours",
+    nvsWriteFailed: "NVS write failed",
+    listError: "Could not read the board's photo list. Reload the page."
+  },
+  zh: {
+    title: "reTerminal E 系列 · 照片传输",
+    heading: "reTerminal E 系列 · 照片传输",
+    connection: '已连上 <b id="ssid">…</b>。拖拽或选择照片即可写入 SD 卡的 /img 目录。',
+    dropTitle: "拖拽照片到这里",
+    dropSub: "或点击选择，支持多选、可直接调起手机相机",
+    hintLoading: "正在读取板子的尺寸上限…",
+    coverLabel: "按屏幕比例裁剪（会裁掉多余的边）",
+    rawLabel: "上传原图（不缩放、不裁剪，用于已经调好尺寸的图）",
+    previewHeading: "预览（浏览器端模拟）",
+    previewHint: "选择一张图片后，这里显示它在设备上的实际效果（同尺寸、同裁剪、同算法）。",
+    intervalHeading: "自动翻页间隔",
+    unitMin: "分钟",
+    unitHour: "小时",
+    apply: "应用",
+    intervalHelp: "范围 1 分钟 – 24 小时；60 分钟会自动进位成 1 小时。退出传图模式后生效。",
+    photosHeading: "卡上的照片",
+    footer: "传完后长按退出键约 1.5 秒，板子会重启并开始轮播。",
+    preparing: "准备中",
+    scaling: "缩放中…",
+    failed: "失败",
+    tooBig: "⚠ 太大",
+    networkError: "网络错误",
+    decodeError: "无法解码（HEIC？请先转成 JPEG）",
+    compressError: "压缩失败",
+    previewUnsupported: "当前机型的预览暂未支持。",
+    textMode: "文字/UI → 最近色（不抖动）",
+    photoMode: "照片 → {method}",
+    savedInterval: "已保存，退出传图模式后生效",
+    saveFailed: "保存失败",
+    hint: "照片会先缩到 {w}×{h}；勾选“按屏幕比例裁剪”时按这个比例裁剪，不勾则保留完整画面。固件不会把图片放大到整屏，四周会有留白。",
+    count: "（{count} 张，剩余 {free} MB）",
+    skipped: "⚠ 会被跳过",
+    empty: "（空）",
+    uploadTooLarge: "文件超过 24 MB",
+    uploadCreateFailed: "无法在 SD 卡上创建文件",
+    uploadWriteFailed: "SD 卡写入失败（空间不足？）",
+    uploadAborted: "传输被中断",
+    uploadEmpty: "空文件",
+    uploadNoName: "SD 卡上没有可用的文件名",
+    intervalRange: "范围 1 分钟到 24 小时",
+    nvsWriteFailed: "NVS 写入失败",
+    listError: "无法读取板子的照片列表，请刷新页面。"
+  }
+};
+let LANG = "en";
+let currentSsid = "";
+let lastPreviewFile = null;
+function t(key, vars) {
+  const table = I18N[LANG] || I18N.en;
+  let s = table[key] ?? I18N.en[key] ?? key;
+  if (vars) Object.keys(vars).forEach(k => { s = s.split("{" + k + "}").join(vars[k]); });
+  return s;
+}
+function applyLang(lang) {
+  LANG = lang === "zh" ? "zh" : "en";
+  try { localStorage.setItem("slideshow-lang", LANG); } catch (e) {}
+  document.documentElement.lang = LANG === "zh" ? "zh-CN" : "en";
+  document.title = t("title");
+  document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-html]").forEach(el => { el.innerHTML = t(el.dataset.i18nHtml); });
+  document.querySelectorAll(".lang-switch button").forEach(btn => btn.classList.toggle("active", btn.dataset.lang === LANG));
+  if (currentSsid) { const el = document.getElementById("ssid"); if (el) el.textContent = currentSsid; }
+  const msg = document.getElementById("ivMsg");
+  if (msg) msg.textContent = "";
+  refresh().then(() => { if (lastPreviewFile) prevShow(lastPreviewFile); });
+}
+const SERVER_ERRORS = {
+  "文件超过 24 MB": "uploadTooLarge",
+  "无法在 SD 卡上创建文件": "uploadCreateFailed",
+  "SD 卡写入失败（空间不足？）": "uploadWriteFailed",
+  "传输被中断": "uploadAborted",
+  "空文件": "uploadEmpty",
+  "SD 卡上没有可用的文件名": "uploadNoName",
+  "范围 1 分钟到 24 小时": "intervalRange",
+  "NVS 写入失败": "nvsWriteFailed"
+};
+function localizeServerError(msg) {
+  if (!msg) return t("failed");
+  if (LANG === "zh") return msg;
+  return SERVER_ERRORS[msg] ? t(SERVER_ERRORS[msg]) : msg;
+}
 let MAXW=1180,MAXH=885;
 drop.onclick=()=>picker.click();
-picker.onchange=()=>{uploadAll([...picker.files]);picker.value=''};
+picker.onchange=()=>{const f=[...picker.files];lastPreviewFile=f[0]||null;uploadAll(f);prevShow(f[0]);picker.value=''};
 ['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('on')}));
 ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('on')}));
-drop.addEventListener('drop',e=>uploadAll([...e.dataTransfer.files]));
+drop.addEventListener('drop',e=>{const f=[...e.dataTransfer.files];lastPreviewFile=f[0]||null;uploadAll(f);prevShow(f[0]);});
 
 async function uploadAll(files){
   files=files.filter(f=>f.type.startsWith('image/')||/\.(jpe?g|png|bmp)$/i.test(f.name));
   for(const f of files){
     const row=document.createElement('div');row.className='row';
-    row.innerHTML='<span class="name"></span><span class="bar"><i></i></span><span class="st">准备中</span>';
+    row.innerHTML='<span class="name"></span><span class="bar"><i></i></span><span class="st">'+t('preparing')+'</span>';
     row.querySelector('.name').textContent=f.name;
     queue.prepend(row);
     const bar=row.querySelector('i'),st=row.querySelector('.st');
     let blob=f,name=f.name,tag='';
     if(!$('#raw').checked){
-      st.textContent='缩放中…';
+      st.textContent=t('scaling');
       const out=await downscale(f);
       if(out&&out.error){st.className='st bad';st.textContent=out.error;continue}
       if(out&&out.blob){blob=out.blob;name=out.name;tag=' · '+out.ow+'×'+out.oh+'→'+out.w+'×'+out.h;}
     }
     try{
       const r=await send(blob,name,p=>{bar.style.width=(p*100)+'%';st.textContent=Math.round(p*100)+'%'});
-      if(!r.ok){st.className='st bad';st.textContent=r.error||'失败';continue}
+      if(!r.ok){st.className='st bad';st.textContent=localizeServerError(r.error);continue}
       const kb=(r.bytes/1024).toFixed(0)+' KB';
       const info=tag?tag:(r.w?(' · '+r.w+'×'+r.h):'');
-      if(r.too_big){st.className='st warn';st.textContent=kb+info+' · ⚠ 太大';}
+      if(r.too_big){st.className='st warn';st.textContent=kb+info+' · '+t('tooBig');}
       else{st.className='st ok';st.textContent='✓ '+kb+info;}
-    }catch(e){st.className='st bad';st.textContent='网络错误';}
+    }catch(e){st.className='st bad';st.textContent=t('networkError');}
   }
   refresh();
 }
 
-// Downscale on the phone/laptop before the bytes go over Wi-Fi. Keeps the
-// board's PSRAM budget in check without a JPEG encoder on the ESP32.
 function downscale(f){
   return new Promise(async res=>{
     let bmp;
@@ -318,12 +487,11 @@ function downscale(f){
           im.src=URL.createObjectURL(f);
         });
       }
-    }catch(e){res({error:'无法解码（HEIC？请先转成 JPEG）'});return}
+    }catch(e){res({error:t('decodeError')});return}
     const ow=bmp.width,oh=bmp.height;
     const cover=$('#cover').checked;
     let w,h,sx,sy,sw,sh;
     if(cover){
-      // Crop to the panel aspect ratio. The firmware does not upscale to full screen.
       const s=Math.max(MAXW/ow,MAXH/oh);
       w=MAXW;h=MAXH;
       sw=w/s;sh=h/s;sx=(ow-sw)/2;sy=(oh-sh)/2;
@@ -340,7 +508,7 @@ function downscale(f){
     x.drawImage(bmp,sx,sy,sw,sh,0,0,w,h);
     if(bmp.close)bmp.close();
     c.toBlob(b=>{
-      if(!b){res({error:'压缩失败'});return}
+      if(!b){res({error:t('compressError')});return}
       const base=(f.name.replace(/\.[^.]+$/,'').replace(/[^\w-]+/g,'_').slice(0,40))||'photo';
       res({blob:b,name:base+'.jpg',w:w,h:h,ow:ow,oh:oh});
     },'image/jpeg',0.92);
@@ -358,21 +526,189 @@ function send(f,name,onProgress){
     xhr.send(fd);
   });
 }
+// ----- on-device preview ------------------------------------------------------
+let PREV = {w:0, h:0, gamma:1, method:'FS', color:'E6'};
+const E6PAL = [[255,255,255],[29,185,84],[229,57,53],[255,216,0],[0,76,255],[0,0,0]];
+
+function prevSetup(r){
+  if (r.panelW && r.panelH) { PREV.w = r.panelW; PREV.h = r.panelH; }
+  if (r.gamma) PREV.gamma = r.gamma;
+  if (r.method) PREV.method = r.method;
+  if (r.color) PREV.color = r.color;
+  if (PREV.color !== 'E6') {
+    const h = document.getElementById('prevHint');
+    if (h) h.textContent = t('previewUnsupported');
+  }
+}
+
+function luma8(r,g,b){ return (r*299+g*587+b*114)/1000; }
+
+function prevClassify(d,w,h){
+  const n=w*h; let extreme=0,colorful=0,edges=0;
+  const seen=new Set();
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++){
+    const i=(y*w+x)*4;
+    const r=d[i],g=d[i+1],b=d[i+2], l=luma8(r,g,b);
+    if (l<48||l>208) extreme++;
+    if (Math.max(r,g,b)-Math.min(r,g,b) > 40) colorful++;
+    seen.add(((r>>4)<<8)|((g>>4)<<4)|(b>>4));
+    if (x+1<w){const j=i+4; if (Math.abs(l-luma8(d[j],d[j+1],d[j+2]))>40) edges++;}
+    if (y+1<h){const j=i+w*4; if (Math.abs(l-luma8(d[j],d[j+1],d[j+2]))>40) edges++;}
+  }
+  const ex=extreme/n, co=colorful/n, ed=edges/n;
+  return {text: ex>=0.70 && co<=0.08 && seen.size<=700 && ed>=0.01,
+          ex:ex, co:co, ed:ed, uniq:seen.size};
+}
+
+function prevNearest(r,g,b){
+  let best=0, bd=1e18;
+  for (let i=0;i<6;i++){
+    const dr=r-E6PAL[i][0], dg=g-E6PAL[i][1], db=b-E6PAL[i][2];
+    const d=dr*dr+dg*dg+db*db;
+    if (d<bd){bd=d;best=i;}
+  }
+  return best;
+}
+
+function prevDither(d,w,h,gamma,forceNone){
+  const N=w*h;
+  const R=new Float32Array(N), G=new Float32Array(N), B=new Float32Array(N);
+  const same = gamma>0.999 && gamma<1.001;
+  for (let p=0,i=0;p<N;p++,i+=4){
+    R[p]= same? d[i]   : 255*Math.pow(d[i]/255, 1/gamma);
+    G[p]= same? d[i+1] : 255*Math.pow(d[i+1]/255, 1/gamma);
+    B[p]= same? d[i+2] : 255*Math.pow(d[i+2]/255, 1/gamma);
+  }
+  const out=new Uint8Array(N);
+  const cl=v=>v<0?0:(v>255?255:v);
+  if (forceNone){ for(let p=0;p<N;p++) out[p]=prevNearest(R[p],G[p],B[p]); return out; }
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++){
+    const p=y*w+x;
+    const r=cl(R[p]), g=cl(G[p]), b=cl(B[p]);
+    const q=prevNearest(r,g,b); out[p]=q;
+    const er=r-E6PAL[q][0], eg=g-E6PAL[q][1], eb=b-E6PAL[q][2];
+    const add=(dx,dy,wt)=>{const nx=x+dx, ny=y+dy;
+      if (nx<0||nx>=w||ny>=h) return;
+      const j=ny*w+nx;
+      R[j]=cl(R[j]+er*wt); G[j]=cl(G[j]+eg*wt); B[j]=cl(B[j]+eb*wt);};
+    add(1,0,7/16); add(-1,1,3/16); add(0,1,5/16); add(1,1,1/16);
+  }
+  return out;
+}
+
+async function prevShow(file){
+  if (!file || PREV.color!=='E6' || !PREV.w) return;
+  let bmp;
+  try{
+    bmp = window.createImageBitmap
+        ? await createImageBitmap(file,{imageOrientation:'from-image'})
+        : await new Promise((ok,bad)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=bad;im.src=URL.createObjectURL(file);});
+  }catch(e){ return; }
+
+  const w=PREV.w, h=PREV.h;
+  const s=Math.max(w/bmp.width, h/bmp.height);
+  const sw=w/s, sh=h/s, sx=(bmp.width-sw)/2, sy=(bmp.height-sh)/2;
+
+  const c=document.createElement('canvas'); c.width=w; c.height=h;
+  const x=c.getContext('2d');
+  x.imageSmoothingEnabled=true; x.imageSmoothingQuality='high';
+  x.drawImage(bmp,sx,sy,sw,sh,0,0,w,h);
+  if (bmp.close) bmp.close();
+
+  const img=x.getImageData(0,0,w,h);
+  const cls=prevClassify(img.data,w,h);
+  const idx=prevDither(img.data,w,h,PREV.gamma,cls.text);
+
+  const out=x.createImageData(w,h);
+  for (let p=0,i=0;p<w*h;p++,i+=4){
+    const col=E6PAL[idx[p]];
+    out.data[i]=col[0]; out.data[i+1]=col[1]; out.data[i+2]=col[2]; out.data[i+3]=255;
+  }
+  const oc=document.createElement('canvas'); oc.width=w; oc.height=h;
+  oc.getContext('2d').putImageData(out,0,0);
+
+  const pv=document.getElementById('prev');
+  pv.width=w; pv.height=h;
+  const pc=pv.getContext('2d'); pc.imageSmoothingEnabled=false; pc.drawImage(oc,0,0);
+
+  document.getElementById('prevWrap').style.display='block';
+  document.getElementById('prevHint').style.display='none';
+  document.getElementById('prevInfo').textContent =
+    (cls.text ? t('textMode') : t('photoMode',{method:PREV.method})) +
+    ' · extreme=' + cls.ex.toFixed(2) + ' color=' + cls.co.toFixed(2) +
+    ' uniq=' + cls.uniq;
+}
+
+// ----- auto-advance interval -------------------------------------------------
+function ivFmt(sec){
+  if (sec >= 3600 && sec % 3600 === 0) return {v: sec / 3600, u: 'hour'};
+  return {v: Math.max(1, Math.round(sec / 60)), u: 'min'};
+}
+function ivShow(sec){
+  const f = ivFmt(sec);
+  $('#iv').value = f.v;
+  $('#ivUnit').value = f.u;
+}
+function ivCarry(){
+  const v = parseInt($('#iv').value) || 0;
+  if ($('#ivUnit').value === 'min' && v >= 60 && v % 60 === 0) {
+    $('#iv').value = v / 60;
+    $('#ivUnit').value = 'hour';
+  }
+}
+$('#iv').addEventListener('change', ivCarry);
+$('#ivUnit').addEventListener('change', ivCarry);
+$('#ivApply').onclick = async () => {
+  ivCarry();
+  const v = parseInt($('#iv').value) || 0;
+  const u = $('#ivUnit').value;
+  try {
+    const r = await fetch('/api/interval', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'value=' + encodeURIComponent(v) + '&unit=' + encodeURIComponent(u)
+    });
+    const j = await r.json();
+    if (j.ok) {
+      ivShow(j.seconds);
+      $('#ivMsg').textContent = t('savedInterval');
+    } else {
+      $('#ivMsg').textContent = localizeServerError(j.error);
+    }
+  } catch (e) {
+    $('#ivMsg').textContent = t('networkError');
+  }
+};
+
 async function refresh(){
   try{
     const r=await (await fetch('/api/list',{cache:'no-store'})).json();
     if(r.maxW&&r.maxH){MAXW=r.maxW;MAXH=r.maxH}
-    $('#hint').textContent='照片会先缩到 '+MAXW+'×'+MAXH+'；勾选“按屏幕比例裁剪”时按这个比例裁剪，不勾则保留完整画面。固件不会把图片放大到整屏，四周会有留白。';
-    $('#ssid').textContent=r.ssid||'E1003-Photo';
-    $('#count').textContent='（'+r.count+' 张，剩余 '+(r.free/1048576).toFixed(0)+' MB）';
+    $('#hint').textContent=t('hint',{w:MAXW,h:MAXH});
+    currentSsid=r.ssid||'ePaper';
+    $('#ssid').textContent=currentSsid;
+    if(r.interval_s) ivShow(r.interval_s);
+    prevSetup(r);
+    $('#count').textContent=t('count',{count:r.count,free:(r.free/1048576).toFixed(0)});
     $('#list').innerHTML=r.files.map(f=>{
-      const warn=f.big?'<span class="st warn">⚠ 会被跳过</span>':'<span class="st"></span>';
+      const warn=f.big?'<span class="st warn">'+t('skipped')+'</span>':'<span class="st"></span>';
       const dim=f.w?(' · '+f.w+'×'+f.h):'';
-      return '<div class="row"><span class="name">'+f.n+'</span><span>'+(f.s/1024).toFixed(0)+' KB'+dim+'</span>'+warn+'</div>';
-    }).join('')||'<div class="row"><span class="name">（空）</span></div>';
-  }catch(e){}
+      return '<div class="row"><span class="name">'+escapeHtml(f.n)+'</span><span>'+(f.s/1024).toFixed(0)+' KB'+dim+'</span>'+warn+'</div>';
+    }).join('')||'<div class="row"><span class="name">'+t('empty')+'</span></div>';
+  }catch(e){
+    const hint = document.getElementById('hint');
+    if (hint) hint.textContent = t('listError');
+  }
 }
-refresh();
+document.querySelectorAll('.lang-switch button').forEach(btn => {
+  btn.addEventListener('click', () => applyLang(btn.dataset.lang));
+});
+try {
+  LANG = localStorage.getItem("slideshow-lang") === "zh" ? "zh" : "en";
+} catch (e) {
+  LANG = "en";
+}
+applyLang(LANG);
 </script></body></html>)rawliteral";
 
 static void handle_root() {
@@ -394,15 +730,22 @@ static void handle_list() {
 
   String json;
   json.reserve(64 + 96 * 16);
-  char buf[128];
+  char buf[384];  // header includes panel/dither metadata; must not truncate JSON
+  const String json_ssid = json_escape(g_cfg.ssid ? g_cfg.ssid : "");
 
   snprintf(buf, sizeof(buf),
            "{\"count\":%u,\"free\":%llu,\"total\":%llu,\"maxW\":%d,\"maxH\":%d,"
-           "\"ssid\":\"%s\",",
+           "\"ssid\":\"%s\",\"interval_s\":%lu,"
+           "\"panelW\":%d,\"panelH\":%d,\"gamma\":%.2f,"
+           "\"method\":\"%s\",\"color\":\"%s\",",
            (unsigned)g_photo_count,
            (unsigned long long)(SD.totalBytes() - SD.usedBytes()),
            (unsigned long long)SD.totalBytes(), bw, bh,
-           g_cfg.ssid ? g_cfg.ssid : "");
+           json_ssid.c_str(),
+           (unsigned long)(g_cfg.slide_interval_ms ? *g_cfg.slide_interval_ms / 1000UL : 0),
+           g_cfg.panel_w, g_cfg.panel_h, (double)g_cfg.gamma,
+           g_cfg.method_name ? g_cfg.method_name : "",
+           g_cfg.color_mode ? g_cfg.color_mode : "E6");
   json += buf;
   json += "\"files\":[";
 
@@ -421,9 +764,10 @@ static void handle_list() {
           const bool big = known && peak > kPeakLimitMb;
 
           if (listed) json += ',';
+          const String json_name = json_escape(name);
           snprintf(buf, sizeof(buf),
                    "{\"n\":\"%s\",\"s\":%lu,\"w\":%d,\"h\":%d,\"peak\":%.2f,\"big\":%s}",
-                   name.c_str(), (unsigned long)entry.size(), w, h, peak,
+                   json_name.c_str(), (unsigned long)entry.size(), w, h, peak,
                    big ? "true" : "false");
           json += buf;
           ++listed;
@@ -567,6 +911,49 @@ static void handle_upload_done() {
   g_dirty       = true;
 }
 
+// ----- HTTP: slideshow interval ----------------------------------------------
+// Stored in NVS so it survives the reboot that leaving upload mode performs.
+static void handle_set_interval() {
+  g_last_activity = millis();
+  if (!g_cfg.slide_interval_ms) {
+    g_server.send(200, "application/json", "{\"ok\":false,\"error\":\"interval not wired\"}");
+    return;
+  }
+
+  const uint32_t value = (uint32_t)g_server.arg("value").toInt();
+  const String   unit  = g_server.arg("unit");
+  const uint64_t sec   = (uint64_t)value * ((unit == "hour") ? 3600ULL : 60ULL);
+
+  if (value == 0 || sec < 60ULL || sec > 86400ULL) {
+    g_server.send(200, "application/json",
+                  "{\"ok\":false,\"error\":\"范围 1 分钟到 24 小时\"}");
+    return;
+  }
+
+  Preferences prefs;
+  bool saved = false;
+  if (prefs.begin("e100x", false)) {
+    saved = (prefs.putUInt("interval_s", (uint32_t)sec) == 4);
+    prefs.end();
+  }
+  if (!saved) {
+    g_server.send(200, "application/json", "{\"ok\":false,\"error\":\"NVS 写入失败\"}");
+    return;
+  }
+
+  *g_cfg.slide_interval_ms = (uint32_t)sec * 1000UL;
+  UPLOG.printf("[upload] interval set to %llu s (persisted)\n",
+               (unsigned long long)sec);
+  UPLOG.flush();
+
+  char out[64];
+  snprintf(out, sizeof(out), "{\"ok\":true,\"seconds\":%llu}", (unsigned long long)sec);
+  g_server.send(200, "application/json", out);
+
+  g_last_end_ms = millis();
+  g_dirty = true;
+}
+
 // ----- status screen ---------------------------------------------------------
 static void draw_status() {
   if (!g_panel) return;
@@ -576,20 +963,31 @@ static void draw_status() {
   const int H = d.height();
   const int cx = W / 2;
 
+  // Proportional layout: the same screen has to fit 480-, 1404- and
+  // 1600-pixel-tall panels.
+  const int y_title = H * 10 / 100;
+  const int y_ap    = H * 28 / 100;
+  const int y_pass  = H * 37 / 100;
+  const int y_open  = H * 46 / 100;
+  const int y_info  = H * 62 / 100;
+  const int y_iv    = H * 71 / 100;
+  const int y_msg   = H * 79 / 100;
+  const int y_hint  = H * 91 / 100;
+
   d.fillSprite(g_cfg.color_bg);
   d.setTextDatum(MC_DATUM);
   d.setTextFont(1);
 
   d.setTextColor(g_cfg.color_fg, g_cfg.color_bg, true);
   d.setTextSize(7);
-  d.drawString("WI-FI UPLOAD MODE", cx, 120);
+  d.drawString("WI-FI UPLOAD MODE", cx, y_title);
 
   d.setTextSize(5);
-  d.drawString(String("AP  : ") + WiFi.softAPSSID(), cx, 300);
+  d.drawString(String("AP  : ") + WiFi.softAPSSID(), cx, y_ap);
   d.drawString(String("PASS: ") +
                    ((g_password && g_password[0]) ? g_password : "(open)"),
-               cx, 390);
-  d.drawString(String("OPEN: http://") + WiFi.softAPIP().toString(), cx, 480);
+               cx, y_pass);
+  d.drawString(String("OPEN: http://") + WiFi.softAPIP().toString(), cx, y_open);
 
   char info[96];
   const uint64_t free_bytes = SD.totalBytes() - SD.usedBytes();
@@ -597,14 +995,23 @@ static void draw_status() {
            (unsigned)g_photo_count, (unsigned long long)(free_bytes / (1024ULL * 1024ULL)));
   d.setTextColor(g_cfg.color_muted, g_cfg.color_bg, true);
   d.setTextSize(4);
-  d.drawString(info, cx, 660);
+  d.drawString(info, cx, y_info);
+
+  char iv[40];
+  const uint32_t ivs = g_cfg.slide_interval_ms ? *g_cfg.slide_interval_ms / 1000UL : 0;
+  if (ivs >= 3600 && ivs % 3600 == 0)
+    snprintf(iv, sizeof(iv), "INTERVAL: %lu H", (unsigned long)(ivs / 3600));
+  else
+    snprintf(iv, sizeof(iv), "INTERVAL: %lu MIN", (unsigned long)(ivs / 60));
+  d.setTextColor(g_cfg.color_muted, g_cfg.color_bg, true);
+  d.drawString(iv, cx, y_iv);
 
   d.setTextColor(g_cfg.color_fg, g_cfg.color_bg, true);
-  d.drawString(g_last_msg, cx, 760);
+  d.drawString(g_last_msg, cx, y_msg);
 
   d.setTextColor(g_cfg.color_muted, g_cfg.color_bg, true);
   d.setTextSize(4);
-  d.drawString(g_exit_hint, cx, H - 150);
+  d.drawString(g_exit_hint, cx, y_hint);
 
   UPLOG.println("[upload] status screen refresh");
   UPLOG.flush();
@@ -662,6 +1069,7 @@ void run(EPaper &panel, const Config &cfg) {
   g_server.on("/", HTTP_GET, handle_root);
   g_server.on("/api/list", HTTP_GET, handle_list);
   g_server.on("/upload", HTTP_POST, handle_upload_done, on_upload_chunk);
+  g_server.on("/api/interval", HTTP_POST, handle_set_interval);
   g_server.onNotFound(handle_not_found);
   g_server.begin();
 
@@ -671,29 +1079,38 @@ void run(EPaper &panel, const Config &cfg) {
   draw_status();
   beep(1800, 70);
 
-  // The key that opened this mode is still held. Wait for the release, or the
-  // exit hold would fire ~1.5 s later and bounce straight back to the slideshow.
+  // The key that opened this mode is still held. Wait for its release; the exit
+  // keys may be different (E1002 exits with left or middle).
   const uint32_t release_deadline = millis() + 8000UL;
-  while (digitalRead(g_exit_pin) == LOW &&
-         (int32_t)(release_deadline - millis()) > 0) {
-    delay(10);
+  if (g_entry_pin >= 0) {
+    while (digitalRead(g_entry_pin) == LOW &&
+           (int32_t)(release_deadline - millis()) > 0) {
+      delay(10);
+    }
   }
 
-  bool     was_down = (digitalRead(g_exit_pin) == LOW);
+  auto exit_held = []() {
+    if (digitalRead(g_exit_pin) == LOW) return true;
+    return (g_exit_pin2 >= 0 && digitalRead(g_exit_pin2) == LOW);
+  };
+
+  bool     was_down = exit_held();
   uint32_t down_ms  = millis();
 
   for (;;) {
     g_server.handleClient();
 
-    // Hold the middle key to leave upload mode.
-    const bool down = (digitalRead(g_exit_pin) == LOW);
+    // Hold either exit key to leave upload mode.
+    const bool down = exit_held();
     if (down && !was_down) down_ms = millis();
     if (down && was_down && (uint32_t)(millis() - down_ms) >= kExitHoldMs) {
       UPLOG.println("[upload] exit key held -- restarting");
       UPLOG.flush();
-      beep(1200, 60);
-      delay(80);
-      beep(900, 90);
+      beep(2100, 60);
+      delay(70);
+      beep(1800, 60);
+      delay(70);
+      beep(1500, 80);
       delay(150);
       ESP.restart();
     }

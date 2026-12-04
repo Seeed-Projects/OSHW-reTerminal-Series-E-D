@@ -1699,3 +1699,114 @@ pre#log {
   gap: 0.75rem;
   align-items: center;
 }
+
+/* Usage guide for platform-specific instructions */
+.usage-guide {
+  display: grid;
+  gap: 14px;
+}
+.usage-guide-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.usage-guide-intro {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.usage-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.usage-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.usage-step-number {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+.usage-step-content strong {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+}
+.usage-step-content p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.usage-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.usage-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, .62);
+}
+.usage-fact span {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.usage-fact strong {
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.usage-keys {
+  display: grid;
+  gap: 6px;
+}
+.usage-key-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.usage-key-cap {
+  display: inline-flex;
+  justify-content: center;
+  border: 1px solid var(--line-dark);
+  border-radius: 7px;
+  padding: 3px 8px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+.usage-key-row > span:last-child {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.usage-guide .alert.is-visible {
+  margin: 0;
+}
+@media (max-width: 820px) {
+  .usage-facts { grid-template-columns: 1fr; }
+  .usage-key-row { grid-template-columns: 1fr; gap: 4px; }
+}

@@ -693,6 +693,33 @@ class PrebuiltFirmwareTest(unittest.TestCase):
             self.assertEqual(item.group, "official")
             self.assertTrue(item.source_dir.endswith(device.lower()))
 
+    def test_photo_slideshow_prebuilt_targets(self) -> None:
+        prebuilt = {item.id: item for item in firmware_release.PREBUILT_FIRMWARE}
+        for device in ("E1002", "E1004"):
+            item = prebuilt[f"{device}_SDcard_Slideshow"]
+            self.assertEqual(item.version, "1.0.0")
+            self.assertEqual(item.devices, (device,))
+            self.assertEqual(item.app_offset, 0x10000)
+            self.assertEqual(item.flash_size, "8MB")
+            self.assertEqual(item.group, "official")
+            self.assertTrue(item.source_dir.endswith(device.lower()))
+            self.assertTrue(item.cleanup_versions)
+
+    def test_photo_slideshow_source_targets_are_registered(self) -> None:
+        targets = {
+            target.id: target
+            for target in firmware_release.FIRMWARE_TARGETS
+            if target.id.endswith("_SDcard_Slideshow")
+        }
+        self.assertIn("E1002_SDcard_Slideshow", targets)
+        self.assertIn("E1004_SDcard_Slideshow", targets)
+        self.assertEqual(targets["E1002_SDcard_Slideshow"].devices, ("E1002",))
+        self.assertEqual(targets["E1004_SDcard_Slideshow"].devices, ("E1004",))
+        self.assertTrue(targets["E1002_SDcard_Slideshow"].needs_gfx)
+        self.assertTrue(targets["E1004_SDcard_Slideshow"].needs_gfx)
+        self.assertEqual(targets["E1002_SDcard_Slideshow"].fixed_version, "1.0.0")
+        self.assertEqual(targets["E1004_SDcard_Slideshow"].fixed_version, "1.0.0")
+
     def test_publish_prebuilt_firmware_copies_parts_and_manifest(self) -> None:
         prebuilt = firmware_release.PrebuiltFirmware(
             id="SenseCraft_HMI_E1001",
@@ -783,6 +810,69 @@ class PrebuiltFirmwareTest(unittest.TestCase):
                 ).read_bytes(),
                 b"updated-application",
             )
+
+    def test_publish_prebuilt_firmware_republishes_when_binaries_change(self) -> None:
+        prebuilt = firmware_release.PrebuiltFirmware(
+            id="SenseCraft_HMI_E1001",
+            version="2.0.1",
+            devices=("E1001",),
+            source_dir="prebuilt/sensecraft-hmi/2.0.1/e1001",
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = self._write_source(root)
+            firmware_root = root / "firmware"
+
+            first = firmware_release.publish_prebuilt_firmware(
+                firmware_root, (prebuilt,), source_root=root
+            )
+            self.assertEqual(first, {"SenseCraft_HMI_E1001": "2.0.1"})
+
+            (source / "firmware.bin").write_bytes(b"changed-application")
+            second = firmware_release.publish_prebuilt_firmware(
+                firmware_root, (prebuilt,), source_root=root
+            )
+            self.assertEqual(second, {"SenseCraft_HMI_E1001": "2.0.1"})
+            self.assertEqual(
+                (
+                    firmware_root
+                    / prebuilt.id
+                    / prebuilt.version
+                    / "SenseCraft_HMI_E1001.ino.bin"
+                ).read_bytes(),
+                b"changed-application",
+            )
+
+    def test_publish_prebuilt_firmware_cleanup_removes_old_versions(self) -> None:
+        prebuilt = firmware_release.PrebuiltFirmware(
+            id="E1004_SDcard_Slideshow",
+            version="1.0.0",
+            devices=("E1004",),
+            source_dir="prebuilt/photo-slideshow/1.0.0/e1004",
+            cleanup_versions=True,
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = root / "prebuilt" / "photo-slideshow" / "1.0.0" / "e1004"
+            source.mkdir(parents=True)
+            (source / "bootloader.bin").write_bytes(b"bootloader")
+            (source / "partitions.bin").write_bytes(b"partitions")
+            (source / "firmware.bin").write_bytes(b"application")
+            firmware_root = root / "firmware"
+            old_version = firmware_root / prebuilt.id / "2026.11.20"
+            old_version.mkdir(parents=True)
+            (old_version / "manifest.json").write_text("{}", encoding="utf-8")
+
+            published = firmware_release.publish_prebuilt_firmware(
+                firmware_root, (prebuilt,), source_root=root
+            )
+            self.assertEqual(published, {"E1004_SDcard_Slideshow": "1.0.0"})
+            self.assertFalse(old_version.exists())
+
+            versions = firmware_release.write_versions_json(firmware_root)
+            self.assertEqual(versions["E1004_SDcard_Slideshow"], ["1.0.0"])
 
     def test_catalog_deduplicates_prebuilt_over_source_target(self) -> None:
         target = firmware_release.FirmwareTarget(
