@@ -136,7 +136,7 @@ These products appear before the bare driver boards in the Step 1 hardware list.
 
 | Platform | Status | Devices | Description |
 |:---------|:-------|:--------|:------------|
-| **Base** | ✅ Ready | E1001 – E1004, EE/EN DIY Kit | Smoke-test demos (RTC, deep sleep, mic recording, touch draw, SD slideshow with Wi-Fi upload) plus DIY Kit board + panel selection |
+| **Base** | ✅ Ready | E1001 – E1004, EE/EN DIY Kit | Smoke-test demos (RTC, deep sleep, mic recording, touch draw, SD slideshow with Wi-Fi upload, full-screen color test) plus DIY Kit board + panel selection |
 | **ePaper Photo Slideshow** | ✅ Ready | E1002, E1004 | SD-card photo slideshow with Wi-Fi upload, browser preview, battery badge, and deep sleep |
 | **SenseCraft HMI** | ✅ Ready | E1001 – E1004, EE02 – EE05 | Official production firmware; reTerminal E1001–E1004 on 2.0.1, EE DIY Kit on 1.1.5 |
 | **ESPHome** | ✅ YAML templates | E1001 – E1004 | Smart home integration with Home Assistant |
@@ -307,6 +307,9 @@ the Firmware Hub or compiled manually.
 | [`EEZStudio`](examples/official/EEZStudio/) | E1001 – E1004 | Build an LVGL PlatformIO template generated for EEZ Studio workflows |
 | [`LVGLePaperStatusPanel`](examples/official/LVGLePaperStatusPanel/) | E1001 – E1004 | Render a static LVGL 9.5.0 status dashboard with Seeed_GFX |
 | [`ePaper-Voice-Memo`](examples/community/ePaper-Voice-Memo/) | E1001 – E1003 | AI voice memo to compact/card ePaper reminder lists with English/Chinese firmware options |
+
+The Base platform also offers prebuilt **Full-Screen Color Test** firmware for
+E1001 and E1002; its source is not vendored in this repository.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

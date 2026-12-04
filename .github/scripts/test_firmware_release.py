@@ -705,6 +705,17 @@ class PrebuiltFirmwareTest(unittest.TestCase):
             self.assertTrue(item.source_dir.endswith(device.lower()))
             self.assertTrue(item.cleanup_versions)
 
+    def test_fullscreen_color_test_prebuilt_targets(self) -> None:
+        prebuilt = {item.id: item for item in firmware_release.PREBUILT_FIRMWARE}
+        for device in ("E1001", "E1002"):
+            item = prebuilt[f"{device}_FullScreen_Color_Test"]
+            self.assertEqual(item.version, "1.0.0")
+            self.assertEqual(item.devices, (device,))
+            self.assertEqual(item.app_offset, 0x10000)
+            self.assertEqual(item.flash_size, "8MB")
+            self.assertEqual(item.group, "official")
+            self.assertTrue(item.source_dir.endswith(device.lower()))
+
     def test_photo_slideshow_source_targets_are_registered(self) -> None:
         targets = {
             target.id: target
