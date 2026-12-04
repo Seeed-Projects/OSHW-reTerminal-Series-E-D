@@ -1,0 +1,16 @@
+{
+  "name": "ESP32 PhotoFrame for E1002",
+  "version": "2.22.2",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "photoframe-firmware-seeedstudio_reterminal_e1002-merged.bin?sha256=b3049fa6ff2edd2b",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

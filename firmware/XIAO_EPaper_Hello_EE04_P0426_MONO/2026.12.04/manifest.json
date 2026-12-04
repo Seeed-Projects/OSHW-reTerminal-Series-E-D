@@ -1,6 +1,6 @@
 {
-  "name": "E1004_SDcard_Slideshow",
-  "version": "2026.11.20",
+  "name": "XIAO_EPaper_Hello_EE04_P0426_MONO",
+  "version": "2026.12.04",
   "flashSize": "keep",
   "new_install_prompt_erase": true,
   "builds": [
@@ -8,11 +8,11 @@
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "E1004_SDcard_Slideshow.ino.bootloader.bin?sha256=11e0d446204ff66d",
+          "path": "XIAO_EPaper_Hello_EE04_P0426_MONO.ino.bootloader.bin?sha256=11e0d446204ff66d",
           "offset": 0
         },
         {
-          "path": "E1004_SDcard_Slideshow.ino.partitions.bin?sha256=1d9cca96de0fe07a",
+          "path": "XIAO_EPaper_Hello_EE04_P0426_MONO.ino.partitions.bin?sha256=1d9cca96de0fe07a",
           "offset": 32768
         },
         {
@@ -20,7 +20,7 @@
           "offset": 57344
         },
         {
-          "path": "E1004_SDcard_Slideshow.ino.bin?sha256=ff116d294d586c83",
+          "path": "XIAO_EPaper_Hello_EE04_P0426_MONO.ino.bin?sha256=b289a905ac09126c",
           "offset": 65536
         }
       ]

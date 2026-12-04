@@ -1,0 +1,25 @@
+{
+  "name": "ePaper Photo Slideshow for E1002",
+  "version": "1.0.0",
+  "flashSize": "8MB",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "E1002_SDcard_Slideshow.ino.bootloader.bin?sha256=3a06e81d78e92868",
+          "offset": 0
+        },
+        {
+          "path": "E1002_SDcard_Slideshow.ino.partitions.bin?sha256=1d9cca96de0fe07a",
+          "offset": 32768
+        },
+        {
+          "path": "E1002_SDcard_Slideshow.ino.bin?sha256=b4d98d09fff5bd3c",
+          "offset": 65536
+        }
+      ]
+    }
+  ]
+}

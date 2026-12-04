@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ePaper Photo Slideshow">
+  <rect width="64" height="64" rx="12" fill="#F7F5F1"/>
+  <rect x="5" y="15" width="16" height="16" rx="3" fill="#FFFFFF" stroke="#D0D0D0" stroke-width="1.5"/>
+  <rect x="24" y="15" width="16" height="16" rx="3" fill="#1DB954"/>
+  <rect x="43" y="15" width="16" height="16" rx="3" fill="#E53935"/>
+  <rect x="5" y="34" width="16" height="16" rx="3" fill="#FFD800"/>
+  <rect x="24" y="34" width="16" height="16" rx="3" fill="#004CFF"/>
+  <rect x="43" y="34" width="16" height="16" rx="3" fill="#000000"/>
+</svg>
