@@ -1,0 +1,25 @@
+{
+  "name": "Full-Screen Color Test for E1001",
+  "version": "1.0.0",
+  "flashSize": "8MB",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "E1001_FullScreen_Color_Test.ino.bootloader.bin?sha256=3a06e81d78e92868",
+          "offset": 0
+        },
+        {
+          "path": "E1001_FullScreen_Color_Test.ino.partitions.bin?sha256=1d9cca96de0fe07a",
+          "offset": 32768
+        },
+        {
+          "path": "E1001_FullScreen_Color_Test.ino.bin?sha256=84e96c2a2d0b959d",
+          "offset": 65536
+        }
+      ]
+    }
+  ]
+}

@@ -338,6 +338,17 @@ assert.ok(
 assert.ok(!arduino.firmwareOptions.some((option) => option.id === "E1004_SDcard_Slideshow"));
 assert.ok(arduino.firmwareOptions.some((option) => option.id === "E1003_SDcard_Slideshow"));
 
+for (const [optionId, deviceId] of [
+  ["E1001_FullScreen_Color_Test", "E1001"],
+  ["E1002_FullScreen_Color_Test", "E1002"],
+]) {
+  const option = arduino.firmwareOptions.find((item) => item.id === optionId);
+  assert.ok(option, `${optionId} is registered`);
+  assert.deepEqual(option.compatible, [deviceId]);
+  assert.equal(option.defaultVersion, "1.0.0");
+  assert.equal(option.recommendedInstallMode, "erase");
+}
+
 const helloOption = arduino.firmwareOptions.find((option) => option.id === "XIAO_EPaper_Hello");
 assert.ok(helloOption, "Hello ePaper combo firmware is registered");
 assert.equal(helloOption.comboPattern, "XIAO_EPaper_Hello_{board}_{panel}");

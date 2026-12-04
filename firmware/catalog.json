@@ -1180,6 +1180,28 @@
       ],
       "autoDiscovered": false,
       "group": "community"
+    },
+    {
+      "id": "E1001_FullScreen_Color_Test",
+      "name": "Full-Screen Color Test for E1001",
+      "path": "prebuilt/fullscreen-color-test/1.0.0/e1001",
+      "tool": "prebuilt",
+      "compatible": [
+        "E1001"
+      ],
+      "autoDiscovered": false,
+      "group": "official"
+    },
+    {
+      "id": "E1002_FullScreen_Color_Test",
+      "name": "Full-Screen Color Test for E1002",
+      "path": "prebuilt/fullscreen-color-test/1.0.0/e1002",
+      "tool": "prebuilt",
+      "compatible": [
+        "E1002"
+      ],
+      "autoDiscovered": false,
+      "group": "official"
     }
   ]
 }
