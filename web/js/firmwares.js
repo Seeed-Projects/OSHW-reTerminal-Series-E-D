@@ -904,7 +904,9 @@ const PLATFORM_CARDS = [
         category: "Display",
         compatible: ["E1002"],
         defaultVersion: "1.0.0",
+        recommendedInstallMode: "erase",
         notes: [
+          { type: "warning", text: "Use Erase + flash when switching from another OTA-capable firmware; Standard flash may leave the previous OTA slot selected." },
           { type: "info", text: "Put JPG/PNG/BMP photos in /img on a FAT32 MicroSD card. Left key = next slide, middle key = previous. Hold the right key for 2 seconds to open the Wi-Fi upload page." },
           { type: "info", text: "Wi-Fi access point: E1002-Photo / e1002photo at http://192.168.4.1. Auto-advance is adjustable from 1 minute to 24 hours; intervals of 5 minutes or longer use deep sleep. With no battery detected (USB power), deep sleep is disabled and the frame stays awake." },
           { type: "info", text: "Hardware-verified on E1002: startup, slideshow, battery badge, and deep sleep." },
@@ -917,7 +919,9 @@ const PLATFORM_CARDS = [
         category: "Display",
         compatible: ["E1004"],
         defaultVersion: "1.0.0",
+        recommendedInstallMode: "erase",
         notes: [
+          { type: "warning", text: "Use Erase + flash when switching from another OTA-capable firmware; Standard flash may leave the previous OTA slot selected." },
           { type: "info", text: "Put JPG/PNG/BMP photos in /img on a FAT32 MicroSD card. Right key = next slide, middle key = previous. Hold the left key for 2 seconds to open the Wi-Fi upload page." },
           { type: "info", text: "Wi-Fi access point: E1004-Photo / e1004photo at http://192.168.4.1. Auto-advance is adjustable from 1 minute to 24 hours; intervals of 5 minutes or longer use deep sleep. With no battery detected (USB power), deep sleep is disabled and the frame stays awake." },
           { type: "info", text: "Uploads are prepared at up to 1110x1482, so a small border remains; the panel is not filled edge to edge." },
@@ -952,7 +956,7 @@ const PLATFORM_CARDS = [
           ],
           notes: [
             { type: "info", text: "Holding the right key while powering on boots directly into upload mode." },
-            { type: "info", text: "The battery badge appears in the top-right corner; with USB power and no battery fitted, the badge shows USB." },
+            { type: "info", text: "A small battery icon appears in the top-right corner; when no battery is fitted, no icon is drawn." },
             { type: "info", text: "Text and UI are detected and rendered without dithering so strokes stay crisp; photos use Floyd-Steinberg. There is no text-mode switch." },
             { type: "info", text: "Corrupt or oversized images are skipped after 5 seconds. Upload mode also exits after 10 minutes without activity." },
           ],

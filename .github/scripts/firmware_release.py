@@ -686,6 +686,7 @@ class PrebuiltFirmware:
     title: str = ""
     group: str = "official"
     chip_family: str = "ESP32-S3"
+    cleanup_versions: bool = False
 
     def to_catalog(self) -> dict[str, Any]:
         return {
@@ -758,6 +759,7 @@ PHOTO_SLIDESHOW_PREBUILT: tuple[PrebuiltFirmware, ...] = tuple(
         app_offset=0x10000,
         flash_size="8MB",
         title=f"ePaper Photo Slideshow for {device}",
+        cleanup_versions=True,
     )
     for device in ("E1002", "E1004")
 )
@@ -1224,9 +1226,6 @@ def publish_prebuilt_firmware(
     published: dict[str, str] = {}
     for prebuilt in prebuilt_firmware:
         destination = firmware_root / prebuilt.id / prebuilt.version
-        if (destination / "manifest.json").exists() and not force:
-            continue
-
         source_dir = source_root / prebuilt.source_dir
         parts = [
             ("bootloader.bin", f"{prebuilt.id}.ino.bootloader.bin", 0),
@@ -1241,36 +1240,60 @@ def publish_prebuilt_firmware(
                     f"Missing prebuilt part {source} for {prebuilt.id}"
                 )
 
-        destination.mkdir(parents=True, exist_ok=True)
-        manifest_parts = []
-        for source_name, destination_name, offset in parts:
-            target = destination / destination_name
-            shutil.copy2(source_dir / source_name, target)
-            manifest_parts.append(
-                {
-                    "path": cache_busted_path(target, destination_name),
-                    "offset": offset,
-                }
-            )
+        needs_publish = not (destination / "manifest.json").exists()
+        if not needs_publish:
+            for source_name, destination_name, _ in parts:
+                source = source_dir / source_name
+                target = destination / destination_name
+                if (
+                    not target.exists()
+                    or hashlib.sha256(source.read_bytes()).digest()
+                    != hashlib.sha256(target.read_bytes()).digest()
+                ):
+                    needs_publish = True
+                    break
 
-        manifest = {
-            "name": prebuilt.title or prebuilt.id,
-            "version": prebuilt.version,
-            "flashSize": prebuilt.flash_size,
-            "new_install_prompt_erase": True,
-            "builds": [
-                {
-                    "chipFamily": prebuilt.chip_family,
-                    "parts": manifest_parts,
-                }
-            ],
-        }
-        (destination / "manifest.json").write_text(
-            json.dumps(manifest, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        published[prebuilt.id] = prebuilt.version
-        print(f"Published prebuilt firmware: {prebuilt.id} -> {prebuilt.version}")
+        if needs_publish or force:
+            destination.mkdir(parents=True, exist_ok=True)
+            manifest_parts = []
+            for source_name, destination_name, offset in parts:
+                target = destination / destination_name
+                shutil.copy2(source_dir / source_name, target)
+                manifest_parts.append(
+                    {
+                        "path": cache_busted_path(target, destination_name),
+                        "offset": offset,
+                    }
+                )
+
+            manifest = {
+                "name": prebuilt.title or prebuilt.id,
+                "version": prebuilt.version,
+                "flashSize": prebuilt.flash_size,
+                "new_install_prompt_erase": True,
+                "builds": [
+                    {
+                        "chipFamily": prebuilt.chip_family,
+                        "parts": manifest_parts,
+                    }
+                ],
+            }
+            (destination / "manifest.json").write_text(
+                json.dumps(manifest, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            published[prebuilt.id] = prebuilt.version
+            print(f"Published prebuilt firmware: {prebuilt.id} -> {prebuilt.version}")
+
+        if prebuilt.cleanup_versions:
+            firmware_dir = firmware_root / prebuilt.id
+            if firmware_dir.exists():
+                for entry in sorted(firmware_dir.iterdir()):
+                    if entry.is_dir() and entry.name != prebuilt.version:
+                        shutil.rmtree(entry)
+                        print(
+                            f"Removed superseded firmware: {prebuilt.id} -> {entry.name}"
+                        )
     return published
 
 
@@ -1504,11 +1527,8 @@ def prepare_pages(
     for firmware_id, reason in sorted(skipped_targets.items()):
         print(f"Skipped firmware: {firmware_id} ({reason})")
 
-    # Source targets for the slideshow examples are compiled as a maintenance
-    # check, but the checked-in 1.0.0 images are the authoritative published
-    # firmware, so force prebuilt entries to overwrite same-version builds.
     changed_versions.update(
-        publish_prebuilt_firmware(firmware_root, PREBUILT_FIRMWARE, force=True)
+        publish_prebuilt_firmware(firmware_root, PREBUILT_FIRMWARE)
     )
     publish_external_firmware(firmware_root, EXTERNAL_FIRMWARE)
 

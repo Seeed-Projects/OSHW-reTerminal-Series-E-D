@@ -68,6 +68,22 @@ static String base_name(const String &path) {
   return slash >= 0 ? path.substring(slash + 1) : path;
 }
 
+// Escape a value before embedding it in the /api/list JSON payload.
+static String json_escape(const String &value) {
+  String out;
+  out.reserve(value.length() + 8);
+  for (size_t i = 0; i < value.length(); ++i) {
+    const char c = value[i];
+    if (c == '\\') out += "\\\\";
+    else if (c == '"') out += "\\\"";
+    else if (c == '\n') out += "\\n";
+    else if (c == '\r') out += "\\r";
+    else if (c == '\t') out += "\\t";
+    else out += c;
+  }
+  return out;
+}
+
 static bool is_supported_image(const String &name) {
   String low = name;
   low.toLowerCase();
@@ -294,6 +310,7 @@ h2{font-size:15px;margin:26px 0 4px;opacity:.8}
 <p class="sub" style="margin-top:26px" data-i18n="footer">When finished, hold the exit key for about 1.5 seconds; the board reboots and starts the slideshow.</p>
 <script>
 const $=s=>document.querySelector(s);
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 const drop=$('#drop'),picker=$('#picker'),queue=$('#queue');
 const I18N = {
   en: {
@@ -676,7 +693,7 @@ async function refresh(){
     $('#list').innerHTML=r.files.map(f=>{
       const warn=f.big?'<span class="st warn">'+t('skipped')+'</span>':'<span class="st"></span>';
       const dim=f.w?(' · '+f.w+'×'+f.h):'';
-      return '<div class="row"><span class="name">'+f.n+'</span><span>'+(f.s/1024).toFixed(0)+' KB'+dim+'</span>'+warn+'</div>';
+      return '<div class="row"><span class="name">'+escapeHtml(f.n)+'</span><span>'+(f.s/1024).toFixed(0)+' KB'+dim+'</span>'+warn+'</div>';
     }).join('')||'<div class="row"><span class="name">'+t('empty')+'</span></div>';
   }catch(e){
     const hint = document.getElementById('hint');
@@ -714,6 +731,7 @@ static void handle_list() {
   String json;
   json.reserve(64 + 96 * 16);
   char buf[384];  // header includes panel/dither metadata; must not truncate JSON
+  const String json_ssid = json_escape(g_cfg.ssid ? g_cfg.ssid : "");
 
   snprintf(buf, sizeof(buf),
            "{\"count\":%u,\"free\":%llu,\"total\":%llu,\"maxW\":%d,\"maxH\":%d,"
@@ -723,7 +741,7 @@ static void handle_list() {
            (unsigned)g_photo_count,
            (unsigned long long)(SD.totalBytes() - SD.usedBytes()),
            (unsigned long long)SD.totalBytes(), bw, bh,
-           g_cfg.ssid ? g_cfg.ssid : "",
+           json_ssid.c_str(),
            (unsigned long)(g_cfg.slide_interval_ms ? *g_cfg.slide_interval_ms / 1000UL : 0),
            g_cfg.panel_w, g_cfg.panel_h, (double)g_cfg.gamma,
            g_cfg.method_name ? g_cfg.method_name : "",
@@ -746,9 +764,10 @@ static void handle_list() {
           const bool big = known && peak > kPeakLimitMb;
 
           if (listed) json += ',';
+          const String json_name = json_escape(name);
           snprintf(buf, sizeof(buf),
                    "{\"n\":\"%s\",\"s\":%lu,\"w\":%d,\"h\":%d,\"peak\":%.2f,\"big\":%s}",
-                   name.c_str(), (unsigned long)entry.size(), w, h, peak,
+                   json_name.c_str(), (unsigned long)entry.size(), w, h, peak,
                    big ? "true" : "false");
           json += buf;
           ++listed;
