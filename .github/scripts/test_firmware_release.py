@@ -693,6 +693,32 @@ class PrebuiltFirmwareTest(unittest.TestCase):
             self.assertEqual(item.group, "official")
             self.assertTrue(item.source_dir.endswith(device.lower()))
 
+    def test_photo_slideshow_prebuilt_targets(self) -> None:
+        prebuilt = {item.id: item for item in firmware_release.PREBUILT_FIRMWARE}
+        for device in ("E1002", "E1004"):
+            item = prebuilt[f"{device}_SDcard_Slideshow"]
+            self.assertEqual(item.version, "1.0.0")
+            self.assertEqual(item.devices, (device,))
+            self.assertEqual(item.app_offset, 0x10000)
+            self.assertEqual(item.flash_size, "8MB")
+            self.assertEqual(item.group, "official")
+            self.assertTrue(item.source_dir.endswith(device.lower()))
+
+    def test_photo_slideshow_source_targets_are_registered(self) -> None:
+        targets = {
+            target.id: target
+            for target in firmware_release.FIRMWARE_TARGETS
+            if target.id.endswith("_SDcard_Slideshow")
+        }
+        self.assertIn("E1002_SDcard_Slideshow", targets)
+        self.assertIn("E1004_SDcard_Slideshow", targets)
+        self.assertEqual(targets["E1002_SDcard_Slideshow"].devices, ("E1002",))
+        self.assertEqual(targets["E1004_SDcard_Slideshow"].devices, ("E1004",))
+        self.assertTrue(targets["E1002_SDcard_Slideshow"].needs_gfx)
+        self.assertTrue(targets["E1004_SDcard_Slideshow"].needs_gfx)
+        self.assertEqual(targets["E1002_SDcard_Slideshow"].fixed_version, "1.0.0")
+        self.assertEqual(targets["E1004_SDcard_Slideshow"].fixed_version, "1.0.0")
+
     def test_publish_prebuilt_firmware_copies_parts_and_manifest(self) -> None:
         prebuilt = firmware_release.PrebuiltFirmware(
             id="SenseCraft_HMI_E1001",

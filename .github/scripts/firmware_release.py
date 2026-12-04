@@ -450,6 +450,14 @@ FIRMWARE_TARGETS: tuple[FirmwareTarget, ...] = diy_kit_targets() + sensecraft_hm
         title="SD Image Pipeline E1004",
     ),
     FirmwareTarget(
+        "E1002_SDcard_Slideshow",
+        "examples/base/E1002_SDcard_Slideshow",
+        devices=("E1002",),
+        needs_gfx=True,
+        fixed_version="1.0.0",
+        title="ePaper Photo Slideshow E1002",
+    ),
+    FirmwareTarget(
         "E1003_SDcard_Slideshow",
         "examples/base/E1003_SDcard_Slideshow",
         devices=("E1003",),
@@ -461,7 +469,8 @@ FIRMWARE_TARGETS: tuple[FirmwareTarget, ...] = diy_kit_targets() + sensecraft_hm
         "examples/base/E1004_SDcard_Slideshow",
         devices=("E1004",),
         needs_gfx=True,
-        title="E1004 SD Card Slideshow",
+        fixed_version="1.0.0",
+        title="ePaper Photo Slideshow E1004",
     ),
     FirmwareTarget(
         "TRMNL_reTerminal_E1001",
@@ -724,7 +733,7 @@ EXTERNAL_FIRMWARE: tuple[ExternalFirmware, ...] = (
 # the reTerminal E1001-E1004 is published from these binaries; the EE02-EE05
 # DIY Kit targets still build from the 1.1.5 source above.
 SENSECRAFT_HMI_PREBUILT_VERSION = "2.0.1"
-PREBUILT_FIRMWARE: tuple[PrebuiltFirmware, ...] = tuple(
+SENSECRAFT_HMI_PREBUILT: tuple[PrebuiltFirmware, ...] = tuple(
     PrebuiltFirmware(
         id=f"SenseCraft_HMI_{device}",
         version=SENSECRAFT_HMI_PREBUILT_VERSION,
@@ -734,6 +743,27 @@ PREBUILT_FIRMWARE: tuple[PrebuiltFirmware, ...] = tuple(
         title=f"SenseCraft HMI for {device}",
     )
     for device in ("E1001", "E1002", "E1003", "E1004")
+)
+
+# ePaper Photo Slideshow 1.0.0 for the reTerminal E1002 and E1004. The source
+# examples stay in examples/base for maintenance; these checked-in images are
+# the authoritative published 1.0.0 build.
+PHOTO_SLIDESHOW_PREBUILT_VERSION = "1.0.0"
+PHOTO_SLIDESHOW_PREBUILT: tuple[PrebuiltFirmware, ...] = tuple(
+    PrebuiltFirmware(
+        id=f"{device}_SDcard_Slideshow",
+        version=PHOTO_SLIDESHOW_PREBUILT_VERSION,
+        devices=(device,),
+        source_dir=f"prebuilt/photo-slideshow/{PHOTO_SLIDESHOW_PREBUILT_VERSION}/{device.lower()}",
+        app_offset=0x10000,
+        flash_size="8MB",
+        title=f"ePaper Photo Slideshow for {device}",
+    )
+    for device in ("E1002", "E1004")
+)
+
+PREBUILT_FIRMWARE: tuple[PrebuiltFirmware, ...] = (
+    SENSECRAFT_HMI_PREBUILT + PHOTO_SLIDESHOW_PREBUILT
 )
 
 
@@ -1474,8 +1504,11 @@ def prepare_pages(
     for firmware_id, reason in sorted(skipped_targets.items()):
         print(f"Skipped firmware: {firmware_id} ({reason})")
 
+    # Source targets for the slideshow examples are compiled as a maintenance
+    # check, but the checked-in 1.0.0 images are the authoritative published
+    # firmware, so force prebuilt entries to overwrite same-version builds.
     changed_versions.update(
-        publish_prebuilt_firmware(firmware_root, PREBUILT_FIRMWARE)
+        publish_prebuilt_firmware(firmware_root, PREBUILT_FIRMWARE, force=True)
     )
     publish_external_firmware(firmware_root, EXTERNAL_FIRMWARE)
 

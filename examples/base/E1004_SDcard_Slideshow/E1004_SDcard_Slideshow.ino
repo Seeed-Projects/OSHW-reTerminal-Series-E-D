@@ -51,6 +51,8 @@
 #include <FS.h>
 #include <SD.h>
 #include "TFT_eSPI.h"
+#include <Preferences.h>
+#include <esp_sleep.h>
 
 #include <vector>
 #include <algorithm>
@@ -81,6 +83,9 @@ static constexpr int    PIN_KEY0     = 3;    // right
 static constexpr int    PIN_KEY1     = 4;    // middle
 static constexpr int    PIN_KEY2     = 5;    // left
 static constexpr int    PIN_BUZZER   = 45;   // onboard buzzer
+static constexpr int    PIN_BAT_ADC  = 1;    // battery divider (x2), GPIO1
+static constexpr int    PIN_BAT_EN   = 21;   // battery measurement enable
+static constexpr int    PIN_POWER_EN = 46;   // peripheral power rail
 static constexpr int    PANEL_W      = 1200;
 static constexpr int    PANEL_H      = 1600;
 #define LOG       Serial1
@@ -105,7 +110,9 @@ static const char* IMAGE_DIR = "/img";
 
 // Time each slide stays on screen, in milliseconds.
 // Keep this comfortably above the per-slide processing time (~5-10 s on E1004).
-static const uint32_t SLIDE_INTERVAL_MS = 30000;
+// Built-in default until the web page stores a value in NVS.
+static const uint32_t SLIDE_INTERVAL_DEFAULT_MS = 60000;   // 1 minute
+static uint32_t       g_slide_interval_ms      = SLIDE_INTERVAL_DEFAULT_MS;
 
 // Maximum number of files remembered. 128 is plenty for a photo frame.
 static const size_t MAX_FILES = 128;
@@ -159,7 +166,7 @@ static constexpr unsigned long BEEP_MS        = 45;
 // aperiodic, so gradients read as fine grain instead of a cross-hatch.
 // (BAYER8 remains the fallback; the E6 error-diffusion buffer is three int16
 // per pixel, so FS/Jarvis only fit at ~700x936 -- too small to use.)
-static const DitherMethod DITHER_METHOD = DITHER_YLO;
+static const DitherMethod DITHER_METHOD = DITHER_FS;
 
 // Brightness gamma. 1.0 = neutral, >1.0 darkens, <1.0 brightens. Typical 0.8-1.6.
 static const float DITHER_GAMMA = 1.0f;
@@ -190,6 +197,12 @@ static size_t              g_current   = 0;   // index of the slide on screen
 static bool                g_haveCurrent = false;
 static uint32_t            g_lastShow  = 0;   // millis() of the last successful slide
 
+// Deep-sleep cycle state. RTC memory survives deep sleep but not power loss.
+RTC_DATA_ATTR static uint16_t g_sleepNext  = 0;
+RTC_DATA_ATTR static uint32_t g_sleepMagic = 0;
+static constexpr uint32_t SLEEP_THRESHOLD_MS = 5UL * 60UL * 1000UL;
+static constexpr uint32_t SLEEP_MAGIC        = 0xE1004A5AUL;
+
 // Page-turn key state (edge detection + lockout).
 static bool                g_nextKeyWasDown = false;
 static bool                g_prevKeyWasDown = false;
@@ -201,6 +214,19 @@ static uint32_t            g_uploadDownMs    = 0;
 static bool                g_uploadLongFired = false;
 static bool                g_uploadWasDown   = false;
 static bool                g_bootHoldWanted  = false;
+
+// The slide interval is editable from the Wi-Fi page and stored in NVS, so it
+// survives the reboot that leaving upload mode performs.
+static void load_slide_interval() {
+  Preferences prefs;
+  if (!prefs.begin("e100x", true)) return;
+  const uint32_t s = prefs.getUInt("interval_s", 0);
+  prefs.end();
+  if (s >= 60 && s <= 86400) {
+    g_slide_interval_ms = s * 1000UL;
+    LOG.printf("[cfg] slide interval from NVS: %lu s\n", (unsigned long)s);
+  }
+}
 
 // ----- diagnostics helpers ----------------------------------------------------
 static void log_mem(const char* tag) {
@@ -304,6 +330,73 @@ static const char* anchor_name(DisplayAnchor a) {
   return "?";
 }
 
+// ----- battery ---------------------------------------------------------------
+// GPIO1 through a 1/2 divider enabled by GPIO21; curve from the official E1004
+// firmware (0 % = 3.0899 V, 100 % = 4.1130 V).
+static int battery_percent() {
+  pinMode(PIN_BAT_EN, OUTPUT);
+  digitalWrite(PIN_BAT_EN, HIGH);
+  delay(5);
+  long sum = 0;
+  for (int i = 0; i < 8; ++i) {
+    sum += analogReadMilliVolts(PIN_BAT_ADC);
+    delay(2);
+  }
+  digitalWrite(PIN_BAT_EN, LOW);
+
+  const float v = (sum / 8.0f) * 2.0f / 1000.0f;
+  if (v < 2.5f) { LOG.println("[bat] no battery (USB power)"); return -1; }
+
+  static const float pct[11] = {0,10,20,30,40,50,60,70,80,90,100};
+  static const float vol[11] = {3.0899f,3.3768f,3.4614f,3.5149f,3.5538f,3.6007f,
+                                3.6799f,3.7814f,3.8712f,3.9545f,4.1130f};
+  if (v <= vol[0]) return 0;
+  for (int i = 1; i < 11; ++i) {
+    if (v <= vol[i]) {
+      const float t = (v - vol[i - 1]) / (vol[i] - vol[i - 1]);
+      const int q = (int)(pct[i - 1] + t * (pct[i] - pct[i - 1]) + 0.5f);
+      LOG.print("[bat] "); LOG.print(v, 2); LOG.print(" V -> "); LOG.print(q); LOG.println("%");
+      return q;
+    }
+  }
+  return 100;
+}
+
+// Small battery icon in the top-right corner, no frame and no digits.
+static void draw_battery_badge(int pct) {
+  if (pct < 0) return;
+
+  const int W  = epaper.width();
+  const int iw = 44, ih = 20;
+  const int x0 = W - 14 - iw, y0 = 14;
+
+  epaper.drawRect(x0 - 1, y0 - 1, iw + 2, ih + 2, E6_WHITE);
+  epaper.drawRect(x0, y0, iw, ih, E6_BLACK);
+  epaper.drawRect(x0 + 1, y0 + 1, iw - 2, ih - 2, E6_BLACK);
+  epaper.fillRect(x0 + iw, y0 + 6, 4, 8, E6_BLACK);
+
+  const int fw = (iw - 6) * pct / 100;
+  if (fw > 0) epaper.fillRect(x0 + 3, y0 + 3, fw, ih - 6, E6_BLACK);
+}
+
+// ----- no-card screen ---------------------------------------------------------
+static void draw_sd_error() {
+  epaper.fillSprite(E6_WHITE);
+  epaper.setTextDatum(MC_DATUM);
+  epaper.setTextFont(1);
+  epaper.setTextColor(E6_BLACK, E6_WHITE, true);
+
+  epaper.setTextSize(10);
+  epaper.drawString("NO SD CARD", epaper.width() / 2, epaper.height() / 2 - 150);
+  epaper.setTextSize(5);
+  epaper.drawString("Insert a microSD card formatted as FAT32",
+                    epaper.width() / 2, epaper.height() / 2 + 30);
+  epaper.drawString("The slideshow starts by itself once the card is seen",
+                    epaper.width() / 2, epaper.height() / 2 + 110);
+  epaper.update();
+  epaper.setTextDatum(TL_DATUM);
+}
+
 // ----- main pipeline ----------------------------------------------------------
 static void pack_4bpp_in_place(uint8_t* idx, int W, int H) {
   for (int y = 0; y < H; ++y) {
@@ -394,6 +487,7 @@ static bool show_image_on_panel(RgbImage* img) {
   // 5) Push at the computed anchor location. pushImage clips automatically.
   LOG.printf(TAG " pushImage %dx%d at (%d,%d) -> sprite\n", W, H, x, y);
   epaper.pushImage(x, y, W, H, (uint16_t*)idx);
+  draw_battery_badge(battery_percent());
   LOG.println(TAG " update() -- panel refresh starts");
   LOG.flush();
   const uint32_t t1 = millis();
@@ -530,6 +624,20 @@ static uint8_t dither_bytes_per_px() {
   return 4;
 }
 
+// Reported to the Wi-Fi page so its preview can mirror what the board does.
+static const char* dither_method_name() {
+  switch (DITHER_METHOD) {
+    case DITHER_NONE:     return "NONE";
+    case DITHER_BAYER8:   return "BAYER8";
+    case DITHER_FS:       return "FS";
+    case DITHER_JARVIS:   return "JARVIS";
+    case DITHER_ATKINSON: return "ATKINSON";
+    case DITHER_BN:       return "BN";
+    case DITHER_YLO:      return "YLO";
+  }
+  return "?";
+}
+
 // Never returns: upload mode reboots the board when it is left, so setup() runs
 // again and rescans the card.
 // ----- calibration mode -------------------------------------------------------
@@ -585,7 +693,9 @@ static void enter_upload_mode(const char* why) {
   LOG.printf("[mode] Wi-Fi upload mode (%s)\n", why);
   LOG.printf("[mode] AP '%s'  ->  http://192.168.4.1\n", AP_SSID);
   LOG.flush();
-  beep(1600);
+  beep(1500);
+  delay(70);
+  beep(1800);
   delay(70);
   beep(2100);
 
@@ -593,9 +703,15 @@ static void enter_upload_mode(const char* why) {
   cfg.image_dir    = IMAGE_DIR;
   cfg.ssid         = AP_SSID;
   cfg.password     = AP_PASSWORD;
-  cfg.exit_key_pin = PIN_KEY_UPLOAD;
+  cfg.entry_key_pin = PIN_KEY_UPLOAD;
+  cfg.exit_key_pin  = PIN_KEY_UPLOAD;
+  cfg.exit_key_pin2 = PIN_KEY_PREV;
+  cfg.slide_interval_ms = &g_slide_interval_ms;
+  cfg.color_mode  = "E6";
+  cfg.method_name = dither_method_name();
+  cfg.gamma       = DITHER_GAMMA;
   cfg.buzzer_pin   = PIN_BUZZER;
-  cfg.exit_hint    = "HOLD LEFT KEY 2s TO EXIT";
+  cfg.exit_hint    = "HOLD UPLOAD OR MIDDLE 1.5s TO EXIT";
   cfg.panel_w      = PANEL_W;
   cfg.panel_h      = PANEL_H;
   cfg.sprite_bytes = (uint32_t)PANEL_W * (uint32_t)PANEL_H / 2;
@@ -663,15 +779,96 @@ static bool show_slide(size_t idx, const char* why) {
     g_lastShow    = millis();
   } else {
     g_next     = (idx + 1) % n;
-    g_lastShow = millis() - SLIDE_INTERVAL_MS + 5000;
+    g_lastShow = millis() - g_slide_interval_ms + 5000;
   }
   return ok;
+}
+
+// ----- deep sleep cycle --------------------------------------------------------
+static void sleep_now() {
+  const uint32_t awake_ms = millis();
+  uint32_t sleep_ms = (g_slide_interval_ms > awake_ms + 10000UL)
+                          ? (g_slide_interval_ms - awake_ms) : 10000UL;
+  LOG.print("[sleep] awake "); LOG.print(awake_ms);
+  LOG.print(" ms -> sleeping "); LOG.print(sleep_ms / 1000); LOG.println(" s");
+  LOG.flush();
+
+  esp_sleep_enable_timer_wakeup((uint64_t)sleep_ms * 1000ULL);
+  const uint64_t mask = (1ULL << PIN_KEY0) | (1ULL << PIN_KEY1) | (1ULL << PIN_KEY2);
+  esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
+  esp_deep_sleep_start();
+}
+
+// After a key wake, stay awake long enough to page through a few photos.
+static void run_awake_window() {
+  const uint32_t window_ms = 30000UL;
+  uint32_t last = millis();
+  for (;;) {
+    if ((uint32_t)(millis() - last) >= window_ms) break;
+
+    if (upload_hold_requested()) {
+      enter_upload_mode("upload key held");
+    }
+
+    int8_t dir = 0;
+    if ((uint32_t)(millis() - g_lastKeyMs) >= KEY_LOCKOUT_MS) {
+      dir = poll_page_keys();
+      if (dir) g_lastKeyMs = millis();
+    } else {
+      poll_page_keys();
+    }
+
+    if (dir > 0) {
+      beep(BEEP_NEXT_HZ);
+      show_slide((g_current + 1) % g_files.size(), "key next");
+      last = millis();
+    } else if (dir < 0) {
+      beep(BEEP_PREV_HZ);
+      show_slide((g_current + g_files.size() - 1) % g_files.size(), "key prev");
+      last = millis();
+    }
+    delay(20);
+  }
+  g_sleepNext = (uint16_t)((g_current + 1) % g_files.size());
+}
+
+// One slide per timer wake. A key press only wakes the board: it never also
+// pages or opens upload mode, so the user can decide what to do next.
+static void run_sleep_cycle() {
+  const size_t n = g_files.size();
+  const size_t next = (g_sleepMagic == SLEEP_MAGIC) ? (g_sleepNext % n) : 0;
+
+  const esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+  const uint64_t mask = (cause == ESP_SLEEP_WAKEUP_EXT1)
+                            ? esp_sleep_get_ext1_wakeup_status() : 0;
+  const bool key_wake = (mask != 0);
+
+  LOG.print("[sleep] wake="); LOG.print((int)cause);
+  LOG.print(" mask=0x"); LOG.print((unsigned long long)mask, HEX);
+  LOG.print(key_wake ? " (key wake: no action)" : " (timer/power-on)");
+  LOG.println();
+  LOG.flush();
+
+  if (key_wake) {
+    g_current     = (next + n - 1) % n;
+    g_haveCurrent = true;
+    g_lastShow    = millis();
+    run_awake_window();
+  } else {
+    show_slide(next, "sleep cycle");
+    g_sleepNext  = (uint16_t)((next + 1) % n);
+    g_sleepMagic = SLEEP_MAGIC;
+  }
+  sleep_now();
 }
 
 // -----------------------------------------------------------------------------
 void setup() {
   LOG.begin(115200, SERIAL_8N1, PIN_DBG_RX, PIN_DBG_TX);
-  delay(2500);
+  const bool woke_from_sleep =
+      (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_UNDEFINED);
+  delay(woke_from_sleep ? 300 : 2500);
+  load_slide_interval();
   LOG.println();
   LOG.println("==============================================");
   LOG.println("  reTerminal E1004 -- SD Slideshow (6-color)");
@@ -683,15 +880,27 @@ void setup() {
   }
   LOG.printf("[sys] panel     : %d x %d\n", PANEL_W, PANEL_H);
   LOG.printf("[sys] image dir : '%s'\n", IMAGE_DIR);
-  LOG.printf("[sys] interval  : %lu s\n", (unsigned long)(SLIDE_INTERVAL_MS / 1000));
+  LOG.printf("[sys] interval  : %lu s\n", (unsigned long)(g_slide_interval_ms / 1000));
   LOG.flush();
 
   pinMode(PIN_SD_EN, OUTPUT);
   digitalWrite(PIN_SD_EN, HIGH);
+  pinMode(PIN_POWER_EN, OUTPUT);
+  digitalWrite(PIN_POWER_EN, HIGH);
+  pinMode(PIN_BAT_EN, OUTPUT);
+  digitalWrite(PIN_BAT_EN, LOW);
+  analogSetPinAttenuation(PIN_BAT_ADC, ADC_11db);
   pinMode(PIN_SD_DET, INPUT_PULLUP);
   init_page_keys();
   LOG.printf("[key] next=GPIO%d  prev=GPIO%d  upload=GPIO%d  (active LOW)\n",
              PIN_KEY_NEXT, PIN_KEY_PREV, PIN_KEY_UPLOAD);
+
+  if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1) {
+    beep(1800);
+    delay(85);
+    beep(1800);
+    LOG.println("[sleep] key wake (two beeps)");
+  }
   delay(50);
   const int sd_det = digitalRead(PIN_SD_DET);
   LOG.printf("[sd] SD_DET (GPIO%d) reads %s -- %s\n", PIN_SD_DET,
@@ -706,8 +915,12 @@ void setup() {
 
   // E6 code 0 is white (see the note above show_file).
   epaper.fillSprite(E6_WHITE);
-  epaper.update();
-  LOG.println(TAG " EPaper cleared to white");
+  if (!woke_from_sleep) {
+    epaper.update();
+    LOG.println(TAG " EPaper cleared to white");
+  } else {
+    LOG.println(TAG " wake: keeping the current panel image");
+  }
   log_mem("after epaper.begin");
 
   // Setup523 already declares TFT_MISO=8, so the shared SPI bus is correctly
@@ -720,18 +933,28 @@ void setup() {
 
   LOG.println(TAG " SD.begin (shares HSPI with EPaper) ...");
   if (!SD.begin(PIN_SD_CS, spi)) {
-    LOG.println(TAG " SD.begin FAILED -- slideshow disabled");
+    LOG.println(TAG " SD.begin FAILED -- showing NO SD CARD, polling for a card");
     LOG.println(TAG "   - Is the card inserted and formatted as FAT32?");
     LOG.printf (TAG "   - Is SD_EN (GPIO%d) actually wired to power the slot?\n", PIN_SD_EN);
-    return;
+    LOG.flush();
+    draw_sd_error();
+    for (;;) {
+      delay(2000);
+      SD.end();
+      if (SD.begin(PIN_SD_CS, spi)) {
+        LOG.println(TAG " card detected -- continuing boot");
+        LOG.flush();
+        break;
+      }
+    }
   }
   LOG.printf("[sd] mounted; card size = %llu MB\n",
              (unsigned long long)(SD.cardSize() / (1024ULL * 1024ULL)));
   list_sd_root();
 
   // Right key held at power-on (or still held now) -> Wi-Fi upload mode.
-  if (g_bootHoldWanted || digitalRead(PIN_KEY_UPLOAD) == LOW) {
-    enter_upload_mode("left key held at boot");
+  if (!woke_from_sleep && (g_bootHoldWanted || digitalRead(PIN_KEY_UPLOAD) == LOW)) {
+    enter_upload_mode("upload key held at boot");
   }
 
   // Prefer IMAGE_DIR; fall back to the card root if it does not exist.
@@ -747,11 +970,22 @@ void setup() {
     enter_upload_mode("no images on card");
   }
 
+  // Deep sleep is disabled when no battery is detected (USB power). If a
+  // battery and USB are connected together, the firmware cannot reliably tell
+  // which source is in use, so the normal interval-based sleep still applies.
+  const int battery_pct = battery_percent();
+  if (g_slide_interval_ms >= SLEEP_THRESHOLD_MS && battery_pct >= 0) {
+    run_sleep_cycle();   // never returns
+  }
+  if (g_slide_interval_ms >= SLEEP_THRESHOLD_MS) {
+    LOG.println(TAG " no battery / USB power -- deep sleep disabled");
+  }
+
   LOG.println(TAG " showing first slide ...");
   show_slide(0, "boot");
   LOG.printf("[slide] %u image(s) queued; auto-advance every %lu s "
              "(right key = next, middle key = previous)\n",
-             (unsigned)g_files.size(), (unsigned long)(SLIDE_INTERVAL_MS / 1000));
+             (unsigned)g_files.size(), (unsigned long)(g_slide_interval_ms / 1000));
   LOG.printf("[key] hold left key %lu s for Wi-Fi upload mode (AP '%s')\n",
              (unsigned long)(UPLOAD_HOLD_MS / 1000), AP_SSID);
   log_mem("after first slide");
@@ -794,8 +1028,8 @@ void loop() {
     return;
   }
 
-  // Non-blocking auto-advance timer: keep each slide for SLIDE_INTERVAL_MS.
-  if ((uint32_t)(millis() - g_lastShow) < SLIDE_INTERVAL_MS) {
+  // Non-blocking auto-advance timer: keep each slide for the configured interval.
+  if ((uint32_t)(millis() - g_lastShow) < g_slide_interval_ms) {
     delay(20);
     return;
   }

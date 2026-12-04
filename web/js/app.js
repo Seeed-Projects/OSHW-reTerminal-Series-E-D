@@ -740,6 +740,7 @@ function renderFlowState() {
   toggleStepPanel(flashPanel, hasSelection && !isExternalTool, 180);
   if (hasSelection && !isExternalTool) renderFlashPanelMode(isTemplate, isDownload);
   if (hasSelection && isDownload) renderDownloadGuide();
+  renderUsageGuide();
 }
 
 function toggleStepPanel(panel, visible, delayMs) {
@@ -1462,6 +1463,50 @@ function renderDownloadGuide() {
   if (downloadBtn && selectedPlatform.downloadUrl) {
     downloadBtn.href = selectedPlatform.downloadUrl;
   }
+}
+
+// Renders the optional, platform-specific usage guide panel.
+// 渲染平台专属的使用说明面板。
+function renderUsageGuide() {
+  const panel = document.getElementById("usageGuidePanel");
+  const body = document.getElementById("usageGuideBody");
+  if (!panel || !body) return;
+
+  const guide = selectedPlatform?.usageGuide;
+  const deviceGuide = guide && selectedDevice
+    ? guide.devices?.[getSelectedBoardId()]
+    : null;
+  const visible = Boolean(guide && deviceGuide);
+  toggleStepPanel(panel, visible, 270);
+  if (!visible) {
+    body.innerHTML = "";
+    return;
+  }
+
+  const steps = (guide.steps || []).map((step, index) => `
+    <li class="usage-step">
+      <span class="usage-step-number">${index + 1}</span>
+      <div class="usage-step-content">
+        <strong>${step.title}</strong>
+        <p>${step.text}</p>
+      </div>
+    </li>
+  `).join("");
+  const facts = (deviceGuide.facts || []).map((fact) => `
+    <div class="usage-fact"><span>${fact.label}</span><strong>${fact.value}</strong></div>
+  `).join("");
+  const keys = (deviceGuide.keys || []).map((row) => `
+    <div class="usage-key-row"><span class="usage-key-cap">${row.key}</span><span>${row.action}</span></div>
+  `).join("");
+
+  body.innerHTML = `
+    <div class="usage-guide-tags"><span class="tag tag-device">${selectedDevice.name}</span></div>
+    ${guide.intro ? `<p class="usage-guide-intro">${guide.intro}</p>` : ""}
+    <ol class="usage-steps">${steps}</ol>
+    <div class="usage-facts">${facts}</div>
+    <div class="usage-keys">${keys}</div>
+    ${renderAlertNotes(deviceGuide.notes || [])}
+  `;
 }
 
 // Fetches a binary file as the string format expected by esptool-js.

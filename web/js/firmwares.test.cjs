@@ -318,6 +318,26 @@ assert.deepEqual(
 const arduino = PLATFORM_CARDS.find((platform) => platform.id === "base");
 assert.ok(arduino.supportedDevices.includes("EE04"));
 assert.ok(arduino.supportedDevices.includes("EN05"));
+const photoSlideshow = PLATFORM_CARDS.find((platform) => platform.id === "epaper-photo-slideshow");
+assert.ok(photoSlideshow, "Photo Slideshow platform is registered");
+assert.equal(photoSlideshow.group, "official");
+assert.deepEqual(photoSlideshow.supportedDevices, ["E1002", "E1004"]);
+assert.deepEqual(
+  photoSlideshow.firmwareOptions.map((option) => option.id),
+  ["E1002_SDcard_Slideshow", "E1004_SDcard_Slideshow"]
+);
+assert.ok(photoSlideshow.firmwareOptions.every((option) => option.defaultVersion === "1.0.0"));
+assert.deepEqual(Object.keys(photoSlideshow.usageGuide.devices).sort(), ["E1002", "E1004"]);
+assert.ok(photoSlideshow.usageGuide.steps.length >= 5);
+assert.ok(
+  photoSlideshow.usageGuide.devices.E1002.facts.some((fact) => /E1002-Photo/.test(fact.value))
+);
+assert.ok(
+  photoSlideshow.usageGuide.devices.E1004.keys.some((row) => /Right/.test(row.key))
+);
+assert.ok(!arduino.firmwareOptions.some((option) => option.id === "E1004_SDcard_Slideshow"));
+assert.ok(arduino.firmwareOptions.some((option) => option.id === "E1003_SDcard_Slideshow"));
+
 const helloOption = arduino.firmwareOptions.find((option) => option.id === "XIAO_EPaper_Hello");
 assert.ok(helloOption, "Hello ePaper combo firmware is registered");
 assert.equal(helloOption.comboPattern, "XIAO_EPaper_Hello_{board}_{panel}");
@@ -337,8 +357,9 @@ assert.deepEqual(
 
 assert.deepEqual(
   getCompatiblePlatforms("E1004").map((platform) => platform.id),
-  ["base", "sensecraft-hmi", "esphome", "trmnl", "eezstudio", "lvgl-epaper-status-panel", "tesserae", "frameos", "photoframe"]
+  ["base", "epaper-photo-slideshow", "sensecraft-hmi", "esphome", "trmnl", "eezstudio", "lvgl-epaper-status-panel", "tesserae", "frameos", "photoframe"]
 );
+assert.ok(getCompatiblePlatforms("E1002").some((platform) => platform.id === "epaper-photo-slideshow"));
 assert.deepEqual(
   getCompatiblePlatforms("EE04").map((platform) => platform.id),
   ["base", "sensecraft-hmi", "frameos"]
