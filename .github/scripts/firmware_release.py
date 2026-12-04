@@ -764,8 +764,26 @@ PHOTO_SLIDESHOW_PREBUILT: tuple[PrebuiltFirmware, ...] = tuple(
     for device in ("E1002", "E1004")
 )
 
+# Full-screen panel diagnostics for the E1001 and E1002. These are prebuilt
+# diagnostic images; the demo source is not vendored in this repository.
+FULLSCREEN_COLOR_TEST_PREBUILT_VERSION = "1.0.0"
+FULLSCREEN_COLOR_TEST_PREBUILT: tuple[PrebuiltFirmware, ...] = tuple(
+    PrebuiltFirmware(
+        id=f"{device}_FullScreen_Color_Test",
+        version=FULLSCREEN_COLOR_TEST_PREBUILT_VERSION,
+        devices=(device,),
+        source_dir=f"prebuilt/fullscreen-color-test/{FULLSCREEN_COLOR_TEST_PREBUILT_VERSION}/{device.lower()}",
+        app_offset=0x10000,
+        flash_size="8MB",
+        title=f"Full-Screen Color Test for {device}",
+    )
+    for device in ("E1001", "E1002")
+)
+
 PREBUILT_FIRMWARE: tuple[PrebuiltFirmware, ...] = (
-    SENSECRAFT_HMI_PREBUILT + PHOTO_SLIDESHOW_PREBUILT
+    SENSECRAFT_HMI_PREBUILT
+    + PHOTO_SLIDESHOW_PREBUILT
+    + FULLSCREEN_COLOR_TEST_PREBUILT
 )
 
 
